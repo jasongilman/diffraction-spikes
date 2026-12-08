@@ -2,6 +2,8 @@
 
 A single web page that explains **how diffraction spikes form** in reflecting telescopes.
 
+**Live page:** https://jasongilman.github.io/diffraction-spikes/
+
 - **Preamble:** a short explanation of spider vanes (struts) and why they make spikes.
 - **Controls:** a diagram of the telescope's aperture as the star sees it. Click **Add strut**,
   then drag its numbered handle (or the strut itself) around the circle to place it. Remove a
@@ -133,6 +135,13 @@ Source layout: `src/main.ts` (the page: state, wiring, photon exposure), `src/ap
 editor, lifecycle helpers, stylesheet), `src/config` (types, presets, parsing), `src/physics`
 (FFT, pupil, PSF, spike counting, sampler), `src/worker` (PSF worker and client), `src/view2d`
 (sensor image), `src/view3d` (three.js scene and ray-traced optics). See `docs/ARCHITECTURE.md`.
+
+### Deployment
+
+`.github/workflows/pages.yml` typechecks, tests and builds every pull request, and on each push
+to `main` deploys `dist/` to GitHub Pages. The build uses a relative base (`base: './'` in
+`vite.config.ts`), so it works under the `/diffraction-spikes/` path. One-time setup: in the
+repository's **Settings → Pages**, set **Source** to **GitHub Actions**.
 
 ## Later
 
