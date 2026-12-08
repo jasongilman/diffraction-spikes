@@ -28,9 +28,11 @@ export function createGlowTexture(size = 128): CanvasTexture {
  *
  * Canvas pixel (px, py) ↔ pupil (x, y) = (2px/N − 1, 1 − 2py/N), so with
  * CanvasTexture's default flipY a CircleGeometry in the x-y plane shows the
- * mask in pupil coordinates.
+ * mask in pupil coordinates. `holeRadius` (default config.obstruction) is the
+ * radius of the central shadow, so it can match the secondary the 3D model
+ * actually draws.
  */
-export function drawWavefront(canvas: HTMLCanvasElement, config: TelescopeConfig | null): void {
+export function drawWavefront(canvas: HTMLCanvasElement, config: TelescopeConfig | null, holeRadius?: number): void {
   const n = canvas.width;
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
@@ -50,7 +52,7 @@ export function drawWavefront(canvas: HTMLCanvasElement, config: TelescopeConfig
     ctx.globalCompositeOperation = 'destination-out';
     ctx.fillStyle = '#000';
     ctx.beginPath();
-    ctx.arc(h, h, config.obstruction * h, 0, 2 * Math.PI);
+    ctx.arc(h, h, Math.max(0, holeRadius ?? config.obstruction) * h, 0, 2 * Math.PI);
     ctx.fill();
     for (const s of config.struts) {
       if (!(s.width > 0)) continue;

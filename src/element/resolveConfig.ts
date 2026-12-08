@@ -48,8 +48,13 @@ const PAIR_ATTRIBUTES = ['pairs', 'splay', 'pair-separation', 'pair-rotation'] a
 /** Pairs spec used when pairs attributes are given without a pairs-mode preset. */
 export const DEFAULT_PAIRS: PairsSpec = { pairs: 3, splay: 16, separation: 0.2, rotation: 90, width: 0.025 };
 
-export const DEFAULT_PHOTON_RATE = 20000;
-export const PHOTON_RATE_LIMITS = { min: 100, max: 1_000_000 } as const;
+/**
+ * Maximum photon rate (photons per second) the exposure ramps up to. Each
+ * exposure starts with a short burst and grows geometrically (×10 per second)
+ * until it reaches this rate; the element also caps the per-frame work.
+ */
+export const DEFAULT_PHOTON_RATE = 4_000_000;
+export const PHOTON_RATE_LIMITS = { min: 100, max: 20_000_000 } as const;
 
 export interface ResolvedGeometry {
   config: TelescopeConfig;

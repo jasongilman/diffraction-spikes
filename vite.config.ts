@@ -28,10 +28,13 @@ export default defineConfig({
     sourcemap: true,
     minify: true,
     target: 'es2022',
-    rollupOptions: {
+    // One self-contained file is intentional (three.js is most of it).
+    chunkSizeWarningLimit: 800,
+    rolldownOptions: {
       // Fully minify: the bundle is meant to be dropped into a page as-is (Vite
-      // otherwise keeps whitespace in ES library builds).
-      output: { inlineDynamicImports: true, minify: true },
+      // otherwise keeps whitespace in ES library builds). No code splitting:
+      // everything goes into the one module.
+      output: { codeSplitting: false, minify: true },
     },
   },
   worker: { format: 'es' },

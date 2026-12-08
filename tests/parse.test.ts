@@ -89,7 +89,7 @@ describe('presets', () => {
   it('roman is flagged approximate and says so', () => {
     const r = PRESETS.roman;
     expect(r.approximate).toBe(true);
-    expect(r.description).toMatch(/not published/);
+    expect(r.description).toMatch(/not taken from Roman's published pupil/);
     expect(r.description).toMatch(/approximation/);
     expect(r.config.struts).toEqual(expandPairs(r.pairs!));
   });

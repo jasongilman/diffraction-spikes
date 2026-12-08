@@ -103,4 +103,20 @@ export class AliasSampler {
     }
     return res;
   }
+
+  /**
+   * Draw `count` samples and add one to `counts[index]` for each, without an
+   * intermediate index buffer (the hot loop of the photon stream).
+   * `counts` must have at least `size` entries.
+   */
+  accumulate(counts: Uint32Array, count: number, rng: () => number): void {
+    const n = this.size;
+    const { prob, alias } = this;
+    for (let k = 0; k < count; k++) {
+      const u = rng() * n;
+      let i = u | 0;
+      if (i >= n) i = n - 1;
+      counts[u - i < prob[i] ? i : alias[i]]++;
+    }
+  }
 }

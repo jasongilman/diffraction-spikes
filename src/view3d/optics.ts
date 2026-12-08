@@ -13,6 +13,8 @@
  *     any ray heading for one focus of a hyperboloid reflects toward the other.
  */
 
+import type { Strut } from '../config/types';
+
 export interface Vec3 {
   x: number;
   y: number;
@@ -291,4 +293,95 @@ export function traceRay(
   }
   points.push(atZ(pSec, dir, d.focusZ));
   return { points, hitSensor: true };
+}
+
+// ------------------------------------------------------------ vanes and diffraction
+
+/** Radius of the tube wall (the vanes end here). */
+export const TUBE_RADIUS = 1.03;
+
+/** Frame of a vane: unit vectors along it (u) and across it (n), in pupil x-y. */
+export function strutFrame(s: Strut): { ux: number; uy: number; nx: number; ny: number } {
+  const a = (s.angle * Math.PI) / 180;
+  return { ux: Math.cos(a), uy: Math.sin(a), nx: -Math.sin(a), ny: Math.cos(a) };
+}
+
+/**
+ * Extent of the visible part of a vane along its centreline p = offset·n + s·u:
+ * from where it leaves the secondary housing (or its foot, s = 0) to the tube
+ * wall. Returns null when the vane lies entirely outside the tube.
+ */
+export function vaneSpan(s: Strut, housingRadius: number): { s0: number; s1: number } | null {
+  const off2 = s.offset * s.offset;
+  if (off2 >= TUBE_RADIUS * TUBE_RADIUS) return null;
+  const s0 = Math.sqrt(Math.max(housingRadius * housingRadius - off2, 0));
+  const s1 = Math.sqrt(TUBE_RADIUS * TUBE_RADIUS - off2);
+  return s1 > s0 ? { s0, s1 } : null;
+}
+
+const DEG = Math.PI / 180;
+
+/** Parameters of the 3D model's exaggerated diffraction (see diffractedRays). */
+export const DIFFRACTION_3D = {
+  /** Sensor distance behind the primary used by the scene: far enough to be seen below it. */
+  backFocus: 0.6,
+  /** Real diffraction angles are ~arcseconds; the model exaggerates them to at most this. */
+  maxTilt: 4 * DEG,
+  /** Target displacement of the diffracted rays on the sensor. */
+  reach: 0.32,
+} as const;
+
+export interface DiffractedRays {
+  /** Tilt actually used (radians); 0 when no ray could be drawn. */
+  tilt: number;
+  /** Displacement of the diffracted light on the sensor, EFL·tan(tilt). */
+  reach: number;
+  /** Points on the vane (pupil coordinates) the rays leave from. */
+  launches: { x: number; y: number }[];
+  /** Traced rays, two per launch point (tilted +n then −n); all reach the sensor. */
+  paths: RayPath[];
+}
+
+/**
+ * Rays diffracted by a vane, for the 3D model: from a few points along the
+ * vane, rays tilted by ±tilt along the vane's normal n. The mirrors map a
+ * direction to a point on the sensor, so they land on the line ∥ n through the
+ * focus. The tilt starts at the exaggerated target (reach / EFL, at most
+ * maxTilt) and is reduced until every ray clears the secondary and passes
+ * through the primary's central hole (a long, slow design with a small hole
+ * vignettes steeply tilted beams). Only rays that reach the sensor are returned.
+ */
+export function diffractedRays(
+  d: CassegrainDesign,
+  strut: Strut,
+  housingRadius: number,
+  startZ: number,
+  opts: { reach?: number; maxTilt?: number } = {},
+): DiffractedRays {
+  const none: DiffractedRays = { tilt: 0, reach: 0, launches: [], paths: [] };
+  const span = vaneSpan(strut, housingRadius);
+  if (!span) return none;
+  const { ux, uy, nx, ny } = strutFrame(strut);
+  // The part of the vane in front of the aperture, from the housing to the rim.
+  const s0 = span.s0;
+  const s1 = Math.min(span.s1, Math.sqrt(Math.max(0, d.apertureRadius ** 2 - strut.offset ** 2)));
+  if (!(s1 > s0)) return none;
+  const launches = [0.2, 0.5, 0.8].map((f) => {
+    const s = s0 + (s1 - s0) * f;
+    return { x: strut.offset * nx + s * ux, y: strut.offset * ny + s * uy };
+  });
+  const efl = effectiveFocalLength(d);
+  const target = Math.min(opts.maxTilt ?? DIFFRACTION_3D.maxTilt, Math.atan((opts.reach ?? DIFFRACTION_3D.reach) / efl));
+  const trace = (tilt: number): RayPath[] =>
+    launches.flatMap((p) => [1, -1].map((sign) => traceRay(d, p.x, p.y, sign * tilt, nx, ny, startZ)));
+
+  // Scan the tilt down geometrically until all rays get through.
+  let tilt = target;
+  for (let i = 0; i < 40; i++, tilt *= 0.9) {
+    const paths = trace(tilt);
+    if (paths.every((p) => p.hitSensor)) return { tilt, reach: efl * Math.tan(tilt), launches, paths };
+  }
+  // Fall back to the target tilt and keep only the rays that land.
+  const paths = trace(target).filter((p) => p.hitSensor);
+  return paths.length ? { tilt: target, reach: efl * Math.tan(target), launches, paths } : none;
 }

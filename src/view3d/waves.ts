@@ -31,7 +31,7 @@ import { strutFrame, vaneSpan } from './telescope';
 /** Shells cover ±HALF_ARC around −z: the downstream side of the vane. */
 const HALF_ARC = (65 * Math.PI) / 180;
 const SPEED = 0.3; // scene units per second
-const COUNT = 7; // wavefronts in flight
+const COUNT = 5; // wavefronts in flight (few, so they do not hide the optics)
 
 export interface WaveLayout {
   zTop: number; // wavefronts appear here (near the star)

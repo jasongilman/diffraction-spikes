@@ -30,8 +30,8 @@ export const PRESETS: Record<PresetId, Preset> = {
     label: 'Roman-like (3 V-shaped pairs)',
     description:
       'Three spokes, each made of two vanes splayed into a V, loosely inspired by the Nancy Grace ' +
-      'Roman Space Telescope. Roman\'s exact strut angles are not published, so these angles are an ' +
-      'approximation. Six distinct vane directions give 12 spikes.',
+      'Roman Space Telescope. The strut angles and widths are not taken from Roman\'s published pupil ' +
+      'mask, so this geometry is an approximation. Six distinct vane directions give 12 spikes.',
     approximate: true,
     config: { obstruction: 0.32, struts: expandPairs(ROMAN_PAIRS) },
     pairs: { ...ROMAN_PAIRS },

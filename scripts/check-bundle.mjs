@@ -5,11 +5,14 @@
 //    network: no fetch(, XMLHttpRequest, importScripts(, dynamic import() or
 //    src=/href= pointing at http(s) URLs, and no WebSocket/EventSource.
 //    Plain URL strings (three.js has a few in comments and error messages) are
-//    allowed; only loading patterns fail the check.
+//    allowed; only loading patterns fail the check;
+//  - the bundle imports in Node (no DOM): the pure exports (computePsf,
+//    PRESETS, expectedSpikeCount, …) must be usable for SSR and Node tools;
+//  - type declarations exist at the path package.json points to.
 // Prints the raw and gzipped bundle size.
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -86,8 +89,28 @@ if (js.length >= 1) {
   console.log(`bundle: dist/${js[0]}  ${kb(raw)} raw, ${kb(gz)} gzip`);
 }
 
+if (js.length === 1) {
+  try {
+    const mod = await import(pathToFileURL(join(dist, js[0])).href);
+    for (const name of ['computePsf', 'PRESETS', 'expectedSpikeCount', 'SpikeTelescope', 'TAG_NAME']) {
+      if (!(name in mod)) failures.push(`bundle does not export ${name}`);
+    }
+    if (typeof mod.expectedSpikeCount === 'function' && mod.expectedSpikeCount(mod.PRESETS.tri.config) !== 6) {
+      failures.push('expectedSpikeCount(PRESETS.tri.config) !== 6 when imported in Node');
+    }
+  } catch (e) {
+    failures.push(`importing the bundle in Node (no DOM) throws: ${e?.message ?? e}`);
+  }
+}
+
+const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+const typesPath = pkg.exports?.['.']?.types ?? pkg.types;
+if (typesPath && !existsSync(join(root, typesPath))) {
+  failures.push(`package.json types path ${typesPath} does not exist (run \`npm run build:lib\`)`);
+}
+
 if (failures.length) {
   for (const f of failures) console.error(`FAIL: ${f}`);
   process.exit(1);
 }
-console.log('check-bundle: OK (one module + map, no network loading patterns)');
+console.log('check-bundle: OK (one module + map + types, no network loading patterns, imports in Node)');

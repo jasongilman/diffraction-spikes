@@ -11,10 +11,19 @@ import {
   Vector2,
 } from 'three';
 import type { Strut } from '../config/types';
-import { type CassegrainDesign, primarySag, secondaryRimZ, secondarySag, spiderPlaneZ } from './optics';
+import {
+  type CassegrainDesign,
+  TUBE_RADIUS,
+  primarySag,
+  secondaryRimZ,
+  secondarySag,
+  spiderPlaneZ,
+  strutFrame,
+  vaneSpan,
+} from './optics';
 
-/** Radius of the tube wall (the vanes end here). */
-export const TUBE_RADIUS = 1.03;
+export { TUBE_RADIUS, strutFrame, vaneSpan };
+
 /** Thickness of the primary mirror blank and depth of the vanes along z. */
 const PRIMARY_THICKNESS = 0.05;
 const VANE_DEPTH = 0.035;
@@ -95,25 +104,6 @@ export function tubeGeometry(z0: number, z1: number, rings = 3, generators = 12)
   return g;
 }
 
-/** Frame of a vane: unit vectors along it (u) and across it (n), in pupil x-y. */
-export function strutFrame(s: Strut): { ux: number; uy: number; nx: number; ny: number } {
-  const a = (s.angle * Math.PI) / 180;
-  return { ux: Math.cos(a), uy: Math.sin(a), nx: -Math.sin(a), ny: Math.cos(a) };
-}
-
-/**
- * Extent of the visible part of a vane along its centreline p = offset·n + s·u:
- * from where it leaves the secondary housing (or its foot, s = 0) to the tube
- * wall. Returns null when the vane lies entirely outside the tube.
- */
-export function vaneSpan(s: Strut, housingRadius: number): { s0: number; s1: number } | null {
-  const off2 = s.offset * s.offset;
-  if (off2 >= TUBE_RADIUS * TUBE_RADIUS) return null;
-  const s0 = Math.sqrt(Math.max(housingRadius * housingRadius - off2, 0));
-  const s1 = Math.sqrt(TUBE_RADIUS * TUBE_RADIUS - off2);
-  return s1 > s0 ? { s0, s1 } : null;
-}
-
 /** A vane as a thin box in the spider plane, honouring angle, width and offset. */
 export function vaneGeometry(s: Strut, d: CassegrainDesign, housingRadius: number): BufferGeometry | null {
   const span = vaneSpan(s, housingRadius);
@@ -126,4 +116,24 @@ export function vaneGeometry(s: Strut, d: CassegrainDesign, housingRadius: numbe
   g.rotateZ(Math.atan2(uy, ux));
   g.translate(s.offset * nx + mid * ux, s.offset * ny + mid * uy, spiderPlaneZ(d));
   return g;
+}
+
+/**
+ * Two triangles (18 floats) for a thin strip on the sensor plane z through the
+ * focus, running from −L·n to +L·n: where a vane's diffracted light lands
+ * (perpendicular to the vane).
+ */
+export function spikeStripPositions(s: Strut, halfLength: number, halfWidth: number, z: number): number[] {
+  const { nx, ny } = strutFrame(s);
+  const ax = -halfLength * nx;
+  const ay = -halfLength * ny;
+  const bx = halfLength * nx;
+  const by = halfLength * ny;
+  const ox = -ny * halfWidth; // across the strip, i.e. along the vane
+  const oy = nx * halfWidth;
+  // prettier-ignore
+  return [
+    ax - ox, ay - oy, z, bx - ox, by - oy, z, bx + ox, by + oy, z,
+    ax - ox, ay - oy, z, bx + ox, by + oy, z, ax + ox, ay + oy, z,
+  ];
 }

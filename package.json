@@ -8,15 +8,21 @@
   "module": "./dist/spike-telescope.js",
   "types": "./dist/types/index.d.ts",
   "exports": {
-    ".": "./dist/spike-telescope.js"
+    ".": {
+      "types": "./dist/types/index.d.ts",
+      "import": "./dist/spike-telescope.js"
+    }
   },
+  "sideEffects": [
+    "./dist/spike-telescope.js"
+  ],
   "files": [
     "dist"
   ],
   "scripts": {
     "dev": "vite",
-    "build": "vite build && vite build --config vite.demo.config.ts",
-    "build:lib": "vite build",
+    "build": "npm run build:lib && npm run build:demo",
+    "build:lib": "vite build && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit -p .",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -26,11 +32,9 @@
     "smoke": "node scripts/smoke.mjs",
     "check": "npm run typecheck && npm test && npm run build:lib && npm run check:bundle && npm run build:demo"
   },
-  "dependencies": {
-    "three": "^0.187.0"
-  },
   "devDependencies": {
     "@types/three": "^0.187.0",
+    "three": "^0.187.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.2",
     "vitest": "^5.1.2"

@@ -15,6 +15,7 @@ import type {
 } from '../config/types';
 import { LIMITS, expandPairs, normalizeAngle } from '../config/parse';
 import { PRESETS, PRESET_IDS } from '../config/presets';
+import { WHITE_LEVEL_LIMITS } from '../view2d/sensor';
 import { type GeometryMode, PHOTON_RATE_LIMITS } from './resolveConfig';
 
 export interface GeometryState {
@@ -31,7 +32,10 @@ export interface GeometryState {
 export interface DisplayState {
   stretch: StretchMode;
   softening: number;
+  /** Display white point as a fraction of the expected core peak count. */
+  whiteLevel: number;
   showExpected: boolean;
+  /** Maximum photon rate the exposure ramps up to (photons per second). */
   photonRate: number;
 }
 
@@ -39,9 +43,6 @@ export interface ControlPanelCallbacks {
   onPreset(id: PresetId): void;
   onGeometry(geometry: GeometryState): void;
   onHighlight(index: number): void;
-  onCamera(preset: CameraPreset): void;
-  onPlayToggle(): void;
-  onReset(): void;
   onDisplay(display: DisplayState): void;
 }
 
@@ -51,8 +52,12 @@ export interface ControlPanelInit {
   /** Struts currently in the config (expanded from pairs if needed). */
   struts: Strut[];
   highlight: number;
-  camera: CameraPreset;
-  playing: boolean;
+}
+
+export interface ViewToolbarCallbacks {
+  onCamera(preset: CameraPreset): void;
+  onPlayToggle(): void;
+  onReset(): void;
 }
 
 export const SOFTENING_LIMITS = { min: 0.1, max: 100 } as const;
@@ -65,8 +70,16 @@ const CAMERA_LABELS: Record<CameraPreset, string> = {
 };
 const CAMERA_HINTS: Record<CameraPreset, string> = {
   default: 'Three-quarter view of the whole telescope',
-  along: 'Look along the highlighted strut: its cylindrical waves appear as circles',
-  across: 'Look from the side of the highlighted strut',
+  along: 'Look along the highlighted strut: its diffracted light fans out sideways, and its cylindrical waves appear as circles',
+  across: 'Look across the highlighted strut, from slightly above: its diffracted light stays in a thin sheet',
+};
+
+/** One-line explanation of what each camera preset shows (shown under the 3D view). */
+export const CAMERA_EXPLANATIONS: Record<CameraPreset, string> = {
+  default:
+    'Overview: starlight passes the spider vanes, reflects off the concave primary and the convex secondary, and focuses on the sensor.',
+  along: 'Along the strut: the diffracted light fans out sideways, perpendicular to the strut.',
+  across: "Across the strut: the diffracted light stays in a thin sheet — it doesn't spread along the strut's length.",
 };
 
 let uid = 0;
@@ -110,6 +123,8 @@ interface FieldOptions {
   log?: boolean;
   /** Wrap angles into [0, 360) instead of clamping. */
   wrap?: boolean;
+  /** Wider number box (for values with many digits). */
+  wide?: boolean;
   onChange: (v: number) => void;
 }
 
@@ -144,6 +159,7 @@ class NumberField {
       max: o.wrap ? undefined : o.max,
       step: o.log ? 'any' : o.step,
       inputmode: 'decimal',
+      class: o.wide ? 'wide' : undefined,
     });
     this.root = h(
       'div',
@@ -224,16 +240,20 @@ export class ControlPanel {
   private readonly pairFields: Record<keyof PairsSpec, NumberField>;
   private readonly obstruction: NumberField;
 
+  /** Individual struts saved when switching to pairs mode, restored if the pairs are left untouched. */
+  private savedStruts: Strut[] | null = null;
+  private pairsEdited = false;
+
   // 3D view controls
   private readonly section3d: HTMLElement;
   private readonly highlightSelect: HTMLSelectElement;
-  private readonly cameraButtons: Record<CameraPreset, HTMLButtonElement>;
+  private highlight3dEnabled = true;
 
   // Sensor controls
   private readonly sectionSensor: HTMLElement;
-  private readonly playButton: HTMLButtonElement;
   private readonly stretchSelect: HTMLSelectElement;
   private readonly softening: NumberField;
+  private readonly whiteLevel: NumberField;
   private readonly expectedBox: HTMLInputElement;
   private readonly rate: NumberField;
 
@@ -292,6 +312,7 @@ export class ControlPanel {
         value: this.geom.pairs[key],
         onChange: (v) => {
           this.geom.pairs[key] = key === 'pairs' ? Math.round(v) : v;
+          this.pairsEdited = true;
           this.geometryEdited();
         },
       });
@@ -337,34 +358,13 @@ export class ControlPanel {
     const hlId = nextId('highlight');
     this.highlightSelect = h('select', { id: hlId });
     this.highlightSelect.addEventListener('change', () => this.cb.onHighlight(Number(this.highlightSelect.value)));
-    const camButton = (p: CameraPreset) => {
-      const b = h('button', { type: 'button', class: 'btn', 'aria-pressed': 'false', title: CAMERA_HINTS[p] }, CAMERA_LABELS[p]);
-      b.addEventListener('click', () => this.cb.onCamera(p));
-      return b;
-    };
-    this.cameraButtons = { default: camButton('default'), along: camButton('along'), across: camButton('across') };
     this.section3d = section(
       '3D view',
       h('div', { class: 'field' }, h('label', { for: hlId }, 'Highlighted strut'), this.highlightSelect),
-      h('p', { class: 'hint' }, 'The 3D view shows the diffracted light of this strut.'),
-      h(
-        'div',
-        { class: 'field' },
-        h('span', { class: 'label', id: `${hlId}-cam` }, 'Camera'),
-        h(
-          'div',
-          { class: 'btn-group', role: 'group', 'aria-labelledby': `${hlId}-cam` },
-          ...Object.values(this.cameraButtons),
-        ),
-      ),
+      h('p', { class: 'hint' }, 'The 3D view shows the diffracted light of this strut, in pink.'),
     );
 
     // ---- Sensor section
-    this.playButton = h('button', { type: 'button', class: 'btn btn-primary' });
-    this.playButton.addEventListener('click', () => this.cb.onPlayToggle());
-    const resetButton = h('button', { type: 'button', class: 'btn' }, 'Reset photons');
-    resetButton.addEventListener('click', () => this.cb.onReset());
-
     const stretchId = nextId('stretch');
     this.stretchSelect = h(
       'select',
@@ -376,18 +376,37 @@ export class ControlPanel {
       this.display.stretch = this.stretchSelect.value === 'log' ? 'log' : 'asinh';
       this.cb.onDisplay({ ...this.display });
     });
+    const display = (key: 'softening' | 'whiteLevel' | 'photonRate') => (v: number) => {
+      this.display[key] = v;
+      this.cb.onDisplay({ ...this.display });
+    };
+    // Shown in per cent of the core's peak count (the state holds a fraction).
+    this.whiteLevel = new NumberField({
+      label: 'White level',
+      unit: '% of core peak',
+      min: WHITE_LEVEL_LIMITS.min * 100,
+      max: WHITE_LEVEL_LIMITS.max * 100,
+      step: 0.001,
+      decimals: 4,
+      log: true,
+      wide: true,
+      value: this.display.whiteLevel * 100,
+      onChange: (v) => display('whiteLevel')(v / 100),
+    });
+    const whiteHint = h(
+      'p',
+      { class: 'hint' },
+      'Counts at this level show as white. Well below 100 %, the core saturates as in a real long exposure, and the faint spikes show.',
+    );
     this.softening = new NumberField({
-      label: 'Softening',
+      label: 'Minimum softening',
       unit: 'photons',
       ...SOFTENING_LIMITS,
       step: 0.1,
       decimals: 2,
       log: true,
       value: this.display.softening,
-      onChange: (v) => {
-        this.display.softening = v;
-        this.cb.onDisplay({ ...this.display });
-      },
+      onChange: display('softening'),
     });
     const expId = nextId('expected');
     this.expectedBox = h('input', { type: 'checkbox', id: expId });
@@ -396,33 +415,36 @@ export class ControlPanel {
       this.cb.onDisplay({ ...this.display });
     });
     this.rate = new NumberField({
-      label: 'Photon rate',
+      label: 'Max photon rate',
       unit: 'per second',
       ...PHOTON_RATE_LIMITS,
       step: 100,
       decimals: 0,
       log: true,
+      wide: true,
       value: this.display.photonRate,
-      onChange: (v) => {
-        this.display.photonRate = v;
-        this.cb.onDisplay({ ...this.display });
-      },
+      onChange: display('photonRate'),
     });
+    const rateHint = h(
+      'p',
+      { class: 'hint' },
+      'Each exposure starts with a short burst and speeds up (about ten times more photons every second) until it reaches this rate.',
+    );
     this.sectionSensor = section(
       'Sensor',
-      h('div', { class: 'row' }, this.playButton, resetButton),
-      this.rate.root,
+      this.whiteLevel.root,
+      whiteHint,
       h('div', { class: 'field' }, h('label', { for: stretchId }, 'Brightness stretch'), this.stretchSelect),
       this.softening.root,
       h('div', { class: 'check' }, this.expectedBox, h('label', { for: expId }, 'Show expected PSF (noise-free)')),
+      this.rate.root,
+      rateHint,
     );
 
     this.element = h('div', { class: 'panel-body' }, telescope, this.section3d, this.sectionSensor);
 
     this.setGeometry(init.geometry, true);
     this.setHighlight(init.struts, init.highlight);
-    this.setCamera(init.camera);
-    this.setPlaying(init.playing);
     this.setDisplay(init.display);
   }
 
@@ -430,6 +452,10 @@ export class ControlPanel {
   setGeometry(g: GeometryState, rebuild = false): void {
     const countChanged = g.struts.length !== this.strutFields.length;
     this.geom = cloneGeometry(g);
+    // Geometry applied from outside (preset, attribute, config property):
+    // forget the struts saved by a pairs round-trip.
+    this.savedStruts = null;
+    this.pairsEdited = false;
     this.presetSelect.value = g.presetId;
     this.customOption.hidden = g.presetId !== 'custom';
     this.presetDesc.textContent =
@@ -464,7 +490,7 @@ export class ControlPanel {
       sel.value = '-1';
       return;
     }
-    sel.disabled = false;
+    sel.disabled = !this.highlight3dEnabled;
     if (sel.options.length !== n || sel.options[0].value === '-1') {
       sel.replaceChildren(...struts.map((_, i) => h('option', { value: i })));
     }
@@ -474,20 +500,17 @@ export class ControlPanel {
     sel.value = String(clamp(index, 0, n - 1));
   }
 
-  setCamera(p: CameraPreset): void {
-    for (const [k, b] of Object.entries(this.cameraButtons)) b.setAttribute('aria-pressed', String(k === p));
-  }
-
-  setPlaying(playing: boolean): void {
-    this.playButton.textContent = playing ? 'Pause' : 'Play';
-    this.playButton.setAttribute('aria-label', playing ? 'Pause photon stream and animation' : 'Play photon stream and animation');
-    this.playButton.dataset.state = playing ? 'playing' : 'paused';
+  /** Enable or disable the 3D-only controls (disabled when WebGL is unavailable). */
+  set3dEnabled(enabled: boolean): void {
+    this.highlight3dEnabled = enabled;
+    if (this.highlightSelect.value !== '-1') this.highlightSelect.disabled = !enabled;
   }
 
   setDisplay(d: DisplayState): void {
     this.display = { ...d };
     this.stretchSelect.value = d.stretch;
     this.softening.set(d.softening);
+    this.whiteLevel.set(d.whiteLevel * 100);
     this.expectedBox.checked = d.showExpected;
     this.rate.set(d.photonRate);
   }
@@ -515,10 +538,19 @@ export class ControlPanel {
     this.geom.mode = mode;
     this.strutsBox.hidden = mode !== 'struts';
     this.pairsBox.hidden = mode !== 'pairs';
-    // Switching to individual struts starts from the expanded pairs, so the
-    // shape is preserved and each vane can then be tweaked.
-    if (mode === 'struts') {
-      this.geom.struts = expandPairs(this.geom.pairs);
+    if (mode === 'pairs') {
+      // Remember the individual struts, so a round-trip through pairs mode
+      // (e.g. arrowing through the radio group) does not lose them.
+      this.savedStruts = this.geom.struts.map((s) => ({ ...s }));
+      this.pairsEdited = false;
+    } else {
+      // Back to individual struts: restore the saved ones if the pairs were
+      // not touched; otherwise start from the expanded pairs, so the shape is
+      // preserved and each vane can then be tweaked.
+      this.geom.struts =
+        this.savedStruts && !this.pairsEdited ? this.savedStruts : expandPairs(this.geom.pairs);
+      this.savedStruts = null;
+      this.pairsEdited = false;
       this.buildStrutList();
     }
     this.geometryEdited();
@@ -598,4 +630,86 @@ function newStrutAngle(struts: Strut[]): number {
 
 function cloneGeometry(g: GeometryState): GeometryState {
   return { ...g, struts: g.struts.map((s) => ({ ...s })), pairs: { ...g.pairs } };
+}
+
+/**
+ * Always-available transport and camera controls, placed before the control
+ * panel in DOM order so keyboard users reach them before the long strut list.
+ * With controls="false" only Play/Pause remains (WCAG 2.2.2: moving content
+ * must be pausable).
+ */
+export class ViewToolbar {
+  readonly element: HTMLDivElement;
+  private readonly playButton: HTMLButtonElement;
+  private readonly resetButton: HTMLButtonElement;
+  private readonly cameraGroup: HTMLDivElement;
+  private readonly cameraButtons: Record<CameraPreset, HTMLButtonElement>;
+  private show3d = true;
+  private showSensor = true;
+  private compact = false;
+  private enabled3d = true;
+
+  constructor(cb: ViewToolbarCallbacks, init: { camera: CameraPreset; playing: boolean }) {
+    this.playButton = h('button', { type: 'button', class: 'btn btn-primary' });
+    this.playButton.addEventListener('click', () => cb.onPlayToggle());
+    this.resetButton = h('button', { type: 'button', class: 'btn' }, 'Reset photons');
+    this.resetButton.addEventListener('click', () => cb.onReset());
+
+    const camLabelId = nextId('cam');
+    const camButton = (p: CameraPreset) => {
+      const b = h('button', { type: 'button', class: 'btn', 'aria-pressed': 'false', title: CAMERA_HINTS[p] }, CAMERA_LABELS[p]);
+      b.addEventListener('click', () => cb.onCamera(p));
+      return b;
+    };
+    this.cameraButtons = { default: camButton('default'), along: camButton('along'), across: camButton('across') };
+    this.cameraGroup = h(
+      'div',
+      { class: 'camera-group' },
+      h('span', { class: 'label', id: camLabelId }, '3D camera'),
+      h('div', { class: 'btn-group', role: 'group', 'aria-labelledby': camLabelId }, ...Object.values(this.cameraButtons)),
+    );
+    this.element = h(
+      'div',
+      { class: 'toolbar' },
+      h('div', { class: 'btn-group transport' }, this.playButton, this.resetButton),
+      this.cameraGroup,
+    );
+    this.setCamera(init.camera);
+    this.setPlaying(init.playing);
+  }
+
+  setCamera(p: CameraPreset): void {
+    for (const [k, b] of Object.entries(this.cameraButtons)) b.setAttribute('aria-pressed', String(k === p));
+  }
+
+  setPlaying(playing: boolean): void {
+    this.playButton.textContent = playing ? 'Pause' : 'Play';
+    this.playButton.setAttribute('aria-label', playing ? 'Pause photon stream and animation' : 'Play photon stream and animation');
+    this.playButton.dataset.state = playing ? 'playing' : 'paused';
+  }
+
+  /** Which views are shown (the camera buttons need the 3D view, reset needs the sensor). */
+  setSections(show3d: boolean, showSensor: boolean): void {
+    this.show3d = show3d;
+    this.showSensor = showSensor;
+    this.update();
+  }
+
+  /** Compact mode (controls="false"): only Play/Pause. */
+  setCompact(compact: boolean): void {
+    this.compact = compact;
+    this.update();
+  }
+
+  /** Disable the camera buttons when the 3D view cannot render. */
+  set3dEnabled(enabled: boolean): void {
+    this.enabled3d = enabled;
+    this.update();
+  }
+
+  private update(): void {
+    this.cameraGroup.hidden = this.compact || !this.show3d;
+    for (const b of Object.values(this.cameraButtons)) b.disabled = !this.enabled3d;
+    this.resetButton.hidden = this.compact || !this.showSensor;
+  }
 }

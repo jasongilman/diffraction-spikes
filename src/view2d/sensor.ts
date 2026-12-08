@@ -8,15 +8,31 @@ export interface SensorViewOptions {
 }
 
 /**
- * Photon count used to scale the expected image before any photons have
- * arrived. The expected image is the PSF times the number of photons, so it
- * depends on exposure depth through the stretch; with zero photons we show it
- * as a deep exposure (a million photons) so the converged spike pattern is
- * visible, rather than a near-linear view where only the core shows.
+ * Default white level, as a fraction of the expected peak (core) count. A real
+ * long exposure of a bright star saturates the core: that is what lets the
+ * faint spike wings, at around 1e-4 of the peak per pixel, show at all. The
+ * display does the same: counts at or above whiteLevel × peak are white.
  */
-const EXPECTED_REFERENCE_PHOTONS = 1e6;
+export const DEFAULT_WHITE_LEVEL = 2.5e-4;
+export const WHITE_LEVEL_LIMITS = { min: 1e-5, max: 1 } as const;
+/** The white point never drops below this many photons, so single photons are not saturated. */
+const MIN_WHITE_COUNT = 2;
+/**
+ * The stretch's softening never drops below white / DISPLAY_RANGE, so the
+ * displayed dynamic range stays fixed as the exposure deepens: the image
+ * converges to the expected PSF's look instead of the faint halo creeping up
+ * toward the spikes. Early on, the `softening` floor (in photons) applies.
+ */
+const DISPLAY_RANGE = 60;
 
-/** Largest maxCount for which photon mode uses a count → colour-index table. */
+/**
+ * The expected (noise-free) image is the PSF times an exposure in photons; it
+ * is shown at the current exposure but at least this deep, so the converged
+ * spike pattern is visible even before many photons have arrived.
+ */
+export const EXPECTED_MIN_PHOTONS = 1e7;
+
+/** Largest white point for which photon mode uses a count → colour-index table. */
 const MAX_COUNT_LUT = 1 << 16;
 
 /** Candidate scale-bar lengths, in λ/D. */
@@ -29,8 +45,18 @@ const NICE_LENGTHS = [1, 2, 5, 10, 20, 50, 100, 200, 500];
  */
 export class SensorView {
   stretchMode: StretchMode = 'asinh';
+  /** Minimum asinh/log softening, in photon counts (see DISPLAY_RANGE). */
   softening = 1;
+  /** White point as a fraction of the expected peak count (see DEFAULT_WHITE_LEVEL). */
+  whiteLevel = DEFAULT_WHITE_LEVEL;
   showExpected = false;
+  /**
+   * Directions (degrees CCW from +x, image up = +y) to mark with ticks at the
+   * image edge, e.g. where the highlighted vane's spike points. Only the
+   * outermost few pixels are covered, never the spike itself.
+   */
+  markerAngles: number[] = [];
+  markerColor = '#ff5c9d';
 
   private readonly canvas: HTMLCanvasElement;
   private readonly rng: () => number;
@@ -38,11 +64,9 @@ export class SensorView {
   private psf: PsfResult | null = null;
   private sampler: AliasSampler | null = null;
   private counts = new Uint32Array(0);
-  private maxCount = 0;
   private count = 0;
-  private sampleBuf = new Uint32Array(0);
   private image: ImageData | null = null;
-  /** Colour index (0..255) per count value 0..maxCount, for photon mode. */
+  /** Colour index (0..255) per count value 0..white point, for photon mode. */
   private countLut = new Uint8Array(0);
   private countLutKey = '';
 
@@ -53,6 +77,16 @@ export class SensorView {
 
   get photonCount(): number {
     return this.count;
+  }
+
+  /** True once a PSF has been installed. */
+  get hasPsf(): boolean {
+    return this.psf !== null;
+  }
+
+  /** Exposure (photons) the expected image is shown at. */
+  get expectedExposure(): number {
+    return Math.max(this.count, EXPECTED_MIN_PHOTONS);
   }
 
   /** Install a new PSF: builds alias sampler, clears histogram. */
@@ -72,22 +106,13 @@ export class SensorView {
     const sampler = this.sampler;
     n = Math.floor(n);
     if (!sampler || !(n > 0)) return;
-    if (this.sampleBuf.length < n) this.sampleBuf = new Uint32Array(Math.max(n, this.sampleBuf.length * 2));
-    const idx = sampler.sample(n, this.rng, this.sampleBuf);
-    const counts = this.counts;
-    let max = this.maxCount;
-    for (let i = 0; i < n; i++) {
-      const c = ++counts[idx[i]];
-      if (c > max) max = c;
-    }
-    this.maxCount = max;
+    sampler.accumulate(this.counts, n, this.rng);
     this.count += n;
   }
 
   /** Clear the histogram, keep the PSF. */
   reset(): void {
     this.counts.fill(0);
-    this.maxCount = 0;
     this.count = 0;
   }
 
@@ -107,55 +132,94 @@ export class SensorView {
     const px = this.image.data;
 
     if (this.showExpected) this.fillExpected(psf, px);
-    else this.fillPhotons(px);
+    else this.fillPhotons(psf, px);
 
     ctx.putImageData(this.image, 0, 0);
+    this.drawMarkers(ctx, size);
     this.drawScaleBar(ctx, size, psf.pixelScale);
   }
 
-  /** Photon mode: v = count, vmax = maxCount, softening in photon counts. */
-  private fillPhotons(px: Uint8ClampedArray): void {
+  /** Count (photons) shown as white for an exposure of `photons`. */
+  private whitePoint(psf: PsfResult, photons: number): number {
+    return Math.max(MIN_WHITE_COUNT, psf.peak * photons * this.whiteLevel);
+  }
+
+  private softeningFor(white: number): number {
+    return Math.max(this.softening, white / DISPLAY_RANGE);
+  }
+
+  /** Photon mode: v = count, vmax = white point, softening in photon counts. */
+  private fillPhotons(psf: PsfResult, px: Uint8ClampedArray): void {
     const counts = this.counts;
-    const max = this.maxCount;
+    const white = this.whitePoint(psf, this.count);
     const mode = this.stretchMode;
-    const s = this.softening;
-    if (max <= MAX_COUNT_LUT) {
-      const lut = this.ensureCountLut(max, mode, s);
-      for (let i = 0, n = counts.length; i < n; i++) writeColor(px, i, lut[counts[i]]);
+    const s = this.softeningFor(white);
+    if (white <= MAX_COUNT_LUT) {
+      const lut = this.ensureCountLut(Math.ceil(white), white, mode, s);
+      const top = lut.length - 1;
+      for (let i = 0, n = counts.length; i < n; i++) {
+        const c = counts[i];
+        writeColor(px, i, lut[c < top ? c : top]);
+      }
     } else {
       for (let i = 0, n = counts.length; i < n; i++) {
-        writeColor(px, i, toIndex(stretch(counts[i], max, mode, s)));
+        writeColor(px, i, toIndex(stretch(counts[i], white, mode, s)));
       }
     }
   }
 
   /**
-   * Expected mode: the mean image after N photons, v = psf·N, vmax = peak·N,
-   * with the same softening in photon units, so it is directly comparable to
-   * the photon histogram at the same exposure (N = photonCount, or a deep
-   * reference exposure when no photons have been collected yet).
+   * Expected mode: the mean image after N photons, v = psf·N, with the same
+   * white point and softening in photon units as the photon histogram, so the
+   * two are directly comparable at the same exposure (N = expectedExposure).
    */
   private fillExpected(psf: PsfResult, px: Uint8ClampedArray): void {
-    const N = this.count > 0 ? this.count : EXPECTED_REFERENCE_PHOTONS;
+    const N = this.expectedExposure;
     const data = psf.data;
-    const vmax = psf.peak * N;
+    const white = this.whitePoint(psf, N);
     const mode = this.stretchMode;
-    const s = this.softening;
+    const s = this.softeningFor(white);
     for (let i = 0, n = data.length; i < n; i++) {
-      writeColor(px, i, toIndex(stretch(data[i] * N, vmax, mode, s)));
+      writeColor(px, i, toIndex(stretch(data[i] * N, white, mode, s)));
     }
   }
 
-  private ensureCountLut(max: number, mode: StretchMode, s: number): Uint8Array {
-    const key = `${max}|${mode}|${s}`;
+  /** Colour index per count 0..top (top ≥ white is saturated). */
+  private ensureCountLut(top: number, white: number, mode: StretchMode, s: number): Uint8Array {
+    const key = `${top}|${white}|${mode}|${s}`;
     if (key !== this.countLutKey) {
-      if (this.countLut.length < max + 1) {
-        this.countLut = new Uint8Array(Math.min(MAX_COUNT_LUT + 1, Math.max(max + 1, this.countLut.length * 2, 256)));
-      }
-      for (let c = 0; c <= max; c++) this.countLut[c] = toIndex(stretch(c, max, mode, s));
+      if (this.countLut.length !== top + 1) this.countLut = new Uint8Array(top + 1);
+      for (let c = 0; c <= top; c++) this.countLut[c] = toIndex(stretch(c, white, mode, s));
       this.countLutKey = key;
     }
     return this.countLut;
+  }
+
+  /** Short ticks just inside the image edge, pointing at the centre, for each marker angle. */
+  private drawMarkers(ctx: CanvasRenderingContext2D, size: number): void {
+    if (this.markerAngles.length === 0) return;
+    const c = size / 2;
+    const r1 = size / 2 - 2;
+    const r0 = r1 - size * 0.06;
+    ctx.save();
+    ctx.strokeStyle = this.markerColor;
+    ctx.lineWidth = Math.max(2, size * 0.012);
+    ctx.lineCap = 'round';
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.9)';
+    ctx.shadowBlur = 3;
+    for (const deg of this.markerAngles) {
+      const a = (deg * Math.PI) / 180;
+      // Image y runs down; pupil/PSF y runs up.
+      const dx = Math.cos(a);
+      const dy = -Math.sin(a);
+      // Clip the tick to the square edge so diagonal ticks stay inside.
+      const k = 1 / Math.max(Math.abs(dx), Math.abs(dy));
+      ctx.beginPath();
+      ctx.moveTo(c + dx * r0 * k, c + dy * r0 * k);
+      ctx.lineTo(c + dx * r1 * k, c + dy * r1 * k);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   /** Scale bar in the bottom-left, a "nice" length about 20% of the image width. */
