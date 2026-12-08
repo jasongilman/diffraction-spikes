@@ -9,11 +9,19 @@ A single web page that explains **how diffraction spikes form** in reflecting te
 - **Controls:** a diagram of the telescope's aperture as the star sees it. Click **Add strut**,
   then drag its numbered handle (or the strut itself) around the circle to place it. Remove a
   strut with its × in the strut list, **Remove selected**, or Delete on a focused handle; the
-  arrow keys turn a focused handle by 1° (Shift: 15°); **Remove all** clears them. **Primary
+  arrow keys turn a focused handle by 1° (Shift: 15°); **Remove all** clears them. The
+  **Width** slider sets the selected strut's width, from 0.002 R to 0.2 R on a log scale, and
+  **Apply to all** gives every strut that width. A thinner strut makes a longer, fainter spike.
+  A new strut takes the selected strut's width; with no struts, the slider sets the width of the
+  next one. **Primary
   mirror** buttons choose the mirror's shape: **Circle**, **Square**, **Hexagon**, **JWST
   segments** (18 hexagons) or **Keck segments** (36 hexagons). The struts stay when the mirror
   changes. **Hubble**, **Roman**, **JWST** and **Keck** buttons load those telescopes' mirror and
-  struts. The expected spike count, and where it comes from, updates as you edit.
+  struts. **Light** chooses the spectrum: **One wavelength**, **Filter (25%)** (the default) or
+  **Wide filter (73%)** (see [Broadband light](#broadband-light)). The expected spike count, and
+  where it comes from, updates as you edit. Each control group has a **?** button that shows or
+  hides its explanation (the current preset, mirror and light, and how to edit the struts); it
+  works by mouse, touch and keyboard, and Escape closes it.
 - **Visualizations**, side by side (stacked on narrow screens), both updated on every edit:
   - **The star on the sensor:** the real point-spread function (PSF), computed by FFT from the
     aperture, built up **photon by photon** with real shot noise. It recomputes while you drag,
@@ -61,6 +69,9 @@ pixel.
    a count histogram, so the image has true Poisson noise. The rings and spikes emerge from the
    noise as photons accumulate.
 
+5. **Broadband light.** Unless **Light** is set to one wavelength, the image is the sum over 15
+   wavelengths across the band (see below).
+
 **Why spikes are perpendicular to the vanes.** A vane is a long, thin strip. The Fourier
 transform of a long, thin strip is a long, thin strip rotated by 90°: narrow features spread
 widely, in the direction across them. So the light a vane diffracts spreads at right angles to
@@ -92,6 +103,34 @@ directions; its two lower struts run parallel to segment edges and add none, and
 strut adds a fourth, so it makes 8. Keck's six vanes all run parallel to its segment edges, so it
 makes 6. The 3D view's diffraction angles
 are exaggerated (a few degrees, where the real ones are microradians), as its label says.
+
+### Broadband light
+
+A strut of width w blocks the light along two parallel edges, and the light they diffract
+interferes. At a single wavelength the spike therefore goes dark at multiples of D/w λ/D from the
+star. Roman's struts are 0.032 D wide, so its spikes have gaps at about 31 and 62 λ/D, inside the
+sensor's ±64 λ/D. Hubble's (0.01 D) put the first gap at about 100 λ/D, off the sensor. Real images
+are taken through filters, and the gap positions scale with wavelength, so the gaps fill in.
+
+The page computes the PSF once at the band's centre wavelength λ0. For each of 15 wavelengths
+λ = qλ0, evenly spread over a flat band, it adds that PSF stretched outward by q (and scaled by
+1/q², so each wavelength carries the same energy), then normalises the sum. The shortest wavelength
+reads the λ0 PSF out to 64/q λ/D (about 101 λ/D at 73%), so the worker computes a wider internal
+crop than the 256-pixel image; the full FFT field is ±128 λ/D. Distances, and the λ/D scale bar,
+are in units of λ0/D. A band adds a few milliseconds (about 10–20%) to each PSF, so dragging
+stays about as responsive.
+
+| Light | Bandwidth Δλ/λ0 | Like |
+|---|---|---|
+| One wavelength | 0 | a laser |
+| Filter (25%) | 0.25 | Roman's F087, F106, F129, F158 (each about 25% wide) |
+| Wide filter (73%) | 0.73 | Roman's F146 (W146): 0.927–2.000 µm around 1.464 µm |
+
+Roman's filter edges (where transmission crosses 50%) are from NASA's
+[Roman WFI technical page](https://science.nasa.gov/mission/roman-space-telescope/wfi-technical/)
+and IPAC's [Roman parameter database](https://roman.ipac.caltech.edu/sims/Param_db_2.html).
+Along a Roman spike, the band fills the 31 λ/D gap: relative to 24 λ/D, its brightness rises from
+5% (one wavelength) to 10% (25%) and 39% (73%), as `tests/broadband.test.ts` checks.
 
 ### Conventions
 
@@ -179,10 +218,12 @@ npm run smoke      # after a build: drive dist/ in headless Chromium (Playwright
 
 `npm run smoke` needs Playwright with Chromium. It checks the spike counts, that the exposure
 passes a million photons, adding, dragging and removing a strut, the Roman, JWST and Keck
-presets, bare square and round mirrors, and that the console stays free of errors, and saves a screenshot (`--out DIR` to choose where).
+presets, bare square and round mirrors, the strut-width slider, the Light buttons (each computes a
+new image), the "?" help buttons (Enter, Space, Escape, focus and click), and that the console
+stays free of errors, and saves a screenshot (`--out DIR` to choose where).
 
 Source layout: `src/main.ts` (the page: state, wiring, photon exposure), `src/app` (strut
-editor, lifecycle helpers, stylesheet), `src/config` (types, presets, parsing), `src/physics`
+editor, help buttons, lifecycle helpers, stylesheet), `src/config` (types, presets, light settings, parsing), `src/physics`
 (FFT, mirror shapes, pupil, PSF, spike counting, sampler), `src/worker` (PSF worker and client), `src/view2d`
 (sensor image), `src/view3d` (three.js scene and ray-traced optics). See `docs/ARCHITECTURE.md`.
 

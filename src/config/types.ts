@@ -101,7 +101,18 @@ export interface PsfOptions {
   cropSize?: number;
   /** Supersampling per axis for anti-aliased mask edges. Default 4. */
   supersample?: number;
+  /**
+   * Fractional bandwidth Δλ/λ0 of the light (a flat spectrum from
+   * λ0·(1 − b/2) to λ0·(1 + b/2)). 0, the default, is a single wavelength λ0.
+   * At most 1.5. Angles (pixelScale, λ/D) are always in units of λ0/D.
+   */
+  bandwidth?: number;
+  /** Wavelengths sampled across the band when bandwidth > 0. Default 15. */
+  bandSamples?: number;
 }
+
+/** The page's light settings: fractional bandwidth Δλ/λ0. */
+export type LightId = 'mono' | 'filter' | 'wide';
 
 /** Result of a PSF computation. */
 export interface PsfResult {
