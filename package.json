@@ -17,10 +17,14 @@
     "dev": "vite",
     "build": "vite build && vite build --config vite.demo.config.ts",
     "build:lib": "vite build",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit -p .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "check:bundle": "node scripts/check-bundle.mjs"
+    "check:bundle": "node scripts/check-bundle.mjs",
+    "build:demo": "vite build --config vite.demo.config.ts",
+    "preview": "vite preview --config vite.demo.config.ts",
+    "smoke": "node scripts/smoke.mjs",
+    "check": "npm run typecheck && npm test && npm run build:lib && npm run check:bundle && npm run build:demo"
   },
   "dependencies": {
     "three": "^0.187.0"

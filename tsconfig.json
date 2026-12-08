@@ -13,5 +13,5 @@
     "types": ["vite/client"],
     "outDir": "dist/types"
   },
-  "include": ["src", "tests", "vite.config.ts", "vite.demo.config.ts"]
+  "include": ["src", "tests", "demo", "vite.config.ts", "vite.demo.config.ts"]
 }

@@ -1,0 +1,118 @@
+import type { PairsSpec, Strut, TelescopeConfig } from './types';
+
+export const LIMITS = {
+  maxStruts: 12,
+  maxPairs: 6,
+  width: { min: 0.002, max: 0.2 },
+  offset: { min: -0.9, max: 0.9 },
+  obstruction: { min: 0, max: 0.9 },
+  splay: { min: 0, max: 90 },
+  separation: { min: 0, max: 0.9 },
+} as const;
+
+export const DEFAULT_OBSTRUCTION = 0.33;
+export const DEFAULT_STRUT_WIDTH = 0.02;
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+/** Normalise an angle in degrees to [0, 360). */
+export function normalizeAngle(deg: number): number {
+  const a = ((deg % 360) + 360) % 360;
+  return a === 360 ? 0 : a; // guards rounding of tiny negative inputs
+}
+
+/**
+ * Expand pairs mode into individual vanes: spoke k at φ = rotation + k·360/pairs
+ * carries vanes at φ ± splay/2 with offsets ±separation/2, forming a V.
+ */
+export function expandPairs(spec: PairsSpec): Strut[] {
+  const struts: Strut[] = [];
+  const pairs = Math.max(0, Math.floor(spec.pairs));
+  for (let k = 0; k < pairs; k++) {
+    const phi = spec.rotation + (k * 360) / pairs;
+    struts.push({ angle: normalizeAngle(phi + spec.splay / 2), offset: spec.separation / 2, width: spec.width });
+    struts.push({ angle: normalizeAngle(phi - spec.splay / 2), offset: -spec.separation / 2, width: spec.width });
+  }
+  return struts;
+}
+
+function sanitizeStrut(s: unknown): Strut | null {
+  if (typeof s !== 'object' || s === null) return null;
+  const { angle, width = DEFAULT_STRUT_WIDTH, offset = 0 } = s as Partial<Record<keyof Strut, unknown>>;
+  if (typeof angle !== 'number' || typeof width !== 'number' || typeof offset !== 'number') return null;
+  if (!Number.isFinite(angle) || !Number.isFinite(width) || !Number.isFinite(offset)) return null;
+  return {
+    angle: normalizeAngle(angle),
+    width: clamp(width, LIMITS.width.min, LIMITS.width.max),
+    offset: clamp(offset, LIMITS.offset.min, LIMITS.offset.max),
+  };
+}
+
+/** Clamp every field to LIMITS, drop malformed/non-finite struts, keep at most 12. */
+export function sanitizeConfig(c: Partial<TelescopeConfig>): TelescopeConfig {
+  const obs = c.obstruction;
+  const obstruction =
+    typeof obs === 'number' && Number.isFinite(obs)
+      ? clamp(obs, LIMITS.obstruction.min, LIMITS.obstruction.max)
+      : DEFAULT_OBSTRUCTION;
+  const struts = (Array.isArray(c.struts) ? c.struts : [])
+    .map(sanitizeStrut)
+    .filter((s): s is Strut => s !== null)
+    .slice(0, LIMITS.maxStruts);
+  return { obstruction, struts };
+}
+
+function describe(v: unknown): string {
+  return Array.isArray(v) ? 'array' : v === null ? 'null' : typeof v;
+}
+
+function parseStrutEntry(v: unknown, i: number): Strut {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) {
+    throw new Error(`struts[${i}] must be an object like {"angle": 45, "width": 0.02}, got ${describe(v)}`);
+  }
+  const o = v as Record<string, unknown>;
+  const num = (key: string, fallback?: number): number => {
+    const x = o[key];
+    if (x === undefined && fallback !== undefined) return fallback;
+    if (typeof x !== 'number' || !Number.isFinite(x)) {
+      throw new Error(`struts[${i}].${key} must be a finite number, got ${JSON.stringify(x) ?? 'undefined'}`);
+    }
+    return x;
+  };
+  return { angle: num('angle'), width: num('width', DEFAULT_STRUT_WIDTH), offset: num('offset', 0) };
+}
+
+/**
+ * Parse the JSON in a `struts` attribute: either Strut[] or {obstruction?, struts}.
+ * Missing width/offset default to 0.02 / 0. Values are not clamped here; pass
+ * the result through sanitizeConfig. Throws a readable Error on bad input.
+ */
+export function parseStrutsAttribute(json: string): Partial<TelescopeConfig> {
+  let data: unknown;
+  try {
+    data = JSON.parse(json);
+  } catch (e) {
+    throw new Error(`struts attribute is not valid JSON: ${(e as Error).message}`);
+  }
+  let list: unknown;
+  const result: Partial<TelescopeConfig> = {};
+  if (Array.isArray(data)) {
+    list = data;
+  } else if (typeof data === 'object' && data !== null) {
+    const o = data as Record<string, unknown>;
+    if (!Array.isArray(o.struts)) {
+      throw new Error('struts attribute object must have a "struts" array');
+    }
+    list = o.struts;
+    if (o.obstruction !== undefined) {
+      if (typeof o.obstruction !== 'number' || !Number.isFinite(o.obstruction)) {
+        throw new Error('struts attribute "obstruction" must be a finite number');
+      }
+      result.obstruction = o.obstruction;
+    }
+  } else {
+    throw new Error(`struts attribute must be an array of struts or {"obstruction", "struts"}, got ${describe(data)}`);
+  }
+  result.struts = (list as unknown[]).map(parseStrutEntry);
+  return result;
+}
