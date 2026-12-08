@@ -24,12 +24,11 @@ describe('resolveGeometry precedence', () => {
     expect(r.errors).toEqual([]);
   });
 
-  it('uses the named preset; roman is pairs mode, approximate, 12 spikes', () => {
+  it('uses the named preset; roman is individual struts, approximate, 12 spikes', () => {
     const r = resolveGeometry(attrs({ preset: 'roman' }));
     expect(r.presetId).toBe('roman');
-    expect(r.mode).toBe('pairs');
+    expect(r.mode).toBe('struts');
     expect(r.approximate).toBe(true);
-    expect(r.pairs).toEqual(PRESETS.roman.pairs);
     expect(r.config).toEqual(PRESETS.roman.config);
     expect(expectedSpikeCount(r.config.struts)).toBe(12);
   });

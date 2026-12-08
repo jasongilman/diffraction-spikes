@@ -13,12 +13,26 @@ describe('normalizeAngle', () => {
 });
 
 describe('expandPairs', () => {
-  it('expands the roman spec into 6 V-shaped vanes', () => {
+  it('expands a 3-pair spec into 6 V-shaped vanes', () => {
     const s = expandPairs({ pairs: 3, splay: 16, separation: 0.2, rotation: 90, width: 0.025 });
     expect(s).toHaveLength(6);
     expect(s.map((v) => v.angle)).toEqual([98, 82, 218, 202, 338, 322]);
     expect(s.map((v) => v.offset)).toEqual([0.1, -0.1, 0.1, -0.1, 0.1, -0.1]);
     expect(s.every((v) => v.width === 0.025)).toBe(true);
+  });
+
+  it('negative separation makes each V cross out along its spoke', () => {
+    const [a, b] = expandPairs({ pairs: 1, splay: 90, separation: -0.36, rotation: 90, width: 0.05 });
+    expect(a.angle).toBe(135);
+    expect(b.angle).toBe(45);
+    // Both lines pass through the point on the spoke at |sep/2| / sin(splay/2).
+    const r = 0.18 / Math.sin(Math.PI / 4);
+    for (const s of [a, b]) {
+      const t = (s.angle * Math.PI) / 180;
+      const n = { x: -Math.sin(t), y: Math.cos(t) };
+      expect(0 * n.x + r * n.y).toBeCloseTo(s.offset, 10);
+    }
+    expect(sanitizeConfig({ struts: [a] }).struts[0].offset).toBeCloseTo(-0.18, 10);
   });
 
   it('normalises angles', () => {
@@ -86,11 +100,40 @@ describe('presets', () => {
     expect(getPreset('nope')).toBeUndefined();
   });
 
-  it('roman is flagged approximate and says so', () => {
+  it('roman uses the measured bipod geometry and cites its sources', () => {
     const r = PRESETS.roman;
     expect(r.approximate).toBe(true);
-    expect(r.description).toMatch(/not taken from Roman's published pupil/);
-    expect(r.description).toMatch(/approximation/);
-    expect(r.config.struts).toEqual(expandPairs(r.pairs!));
+    expect(r.pairs).toBeUndefined();
+    expect(r.description).toMatch(/Riggs\/JPL 2020/);
+    expect(r.description).toMatch(/STPSF/);
+    expect(r.description).toMatch(/Krist et al\. 2023/);
+    expect(r.config.obstruction).toBe(0.3);
+    expect(r.config.struts).toHaveLength(6);
+    for (const s of r.config.struts) {
+      expect(s.width).toBe(0.064);
+      expect(Math.abs(s.offset)).toBe(0.18);
+    }
+    expect(r.config.struts.map((s) => s.angle)).toEqual([137.25, 42.75, 259.75, 165.25, 14.75, 280.25]);
+  });
+
+  it('roman pairs match the measured projections (V point, emergence, rim spacing)', () => {
+    const struts = PRESETS.roman.config.struts;
+    // Point on vane s at distance t along it from the foot point.
+    const at = (s: { angle: number; offset: number }, t: number) => {
+      const a = (s.angle * Math.PI) / 180;
+      return { x: -Math.sin(a) * s.offset + Math.cos(a) * t, y: Math.cos(a) * s.offset + Math.sin(a) * t };
+    };
+    const atRadius = (s: { angle: number; offset: number }, r: number) => at(s, Math.sqrt(r * r - s.offset * s.offset));
+    for (let k = 0; k < 3; k++) {
+      const [a, b] = [struts[2 * k], struts[2 * k + 1]];
+      // 0.60 D (1.2 R) apart at the rim; 0.05-0.07 D (0.10-0.14 R) apart at r = 0.15 D (0.3 R).
+      const gap = (r: number) => {
+        const p = atRadius(a, r), q = atRadius(b, r);
+        return Math.hypot(p.x - q.x, p.y - q.y);
+      };
+      expect(gap(1)).toBeCloseTo(1.2, 1);
+      expect(gap(0.3)).toBeGreaterThan(0.1);
+      expect(gap(0.3)).toBeLessThan(0.14);
+    }
   });
 });

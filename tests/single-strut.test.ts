@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { PsfOptions, PsfResult, Strut, TelescopeConfig } from '../src/config/types';
 import { DEFAULT_PSF_OPTIONS, computePsf } from '../src/physics/psf';
+import { PRESETS } from '../src/config/presets';
+import { spikeAngles } from '../src/physics/spikes';
 
 /**
  * End-to-end check of the raster/FFT orientation convention: a vane at angle
@@ -89,6 +91,23 @@ describe('single strut PSF orientation', () => {
     for (const t of targets) {
       expect(Math.min(...found.map((f) => angDist(f, t)))).toBeLessThanOrEqual(2);
     }
+  });
+  it('the measured Roman spider gives 12 spikes, each perpendicular to a tube', () => {
+    // Offset bipods: six distinct tube directions. Spikes come in loose pairs
+    // (smallest gap about 21°), which 2° bins resolve easily.
+    const roman = PRESETS.roman.config;
+    expect(roman.obstruction).toBe(OBSTRUCTION);
+    const bins = azimuthProfile(roman.struts);
+    const targets = spikeAngles(roman.struts);
+    expect(targets).toHaveLength(12);
+    const found = peaks(bins, 12).map(binCentre);
+    for (const t of targets) {
+      expect(Math.min(...found.map((f) => angDist(f, t)))).toBeLessThanOrEqual(2);
+    }
+    // The weakest of the 12 peaks still stands well clear of the background,
+    // taken from bins at least 6° from every spike.
+    const background = bins.filter((_, i) => targets.every((t) => angDist(binCentre(i), t) >= 6));
+    expect(bins[peaks(bins, 12)[11]] / median(background)).toBeGreaterThan(3);
   });
 });
 

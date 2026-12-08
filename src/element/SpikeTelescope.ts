@@ -251,7 +251,7 @@ export class SpikeTelescope extends ElementBase {
     this.badgeCount = el('strong');
     this.badgeExplain = el('span', 'explain');
     badge.append(this.badgeCount, ' ', this.badgeExplain);
-    this.approxNote = el('span', 'approx', 'Approximate geometry');
+    this.approxNote = el('span', 'approx', 'Measured from published pupil · ±1°');
     this.approxNote.hidden = true;
     this.statusEl = el('span', 'status');
     this.statusEl.setAttribute('aria-live', 'off');

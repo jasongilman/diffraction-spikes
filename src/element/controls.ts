@@ -319,7 +319,7 @@ export class ControlPanel {
     this.pairFields = {
       pairs: pf('pairs', { label: 'Number of pairs', min: 1, max: LIMITS.maxPairs, step: 1, decimals: 0 }),
       splay: pf('splay', { label: 'Splay angle', unit: '°', ...LIMITS.splay, step: 0.5, decimals: 1 }),
-      separation: pf('separation', { label: 'Separation at centre', unit: '× R', ...LIMITS.separation, step: 0.01, decimals: 3 }),
+      separation: pf('separation', { label: 'Separation (negative: V points inward)', unit: '× R', ...LIMITS.separation, step: 0.01, decimals: 3 }),
       rotation: pf('rotation', { label: 'Rotation', unit: '°', min: 0, max: 360, step: 1, decimals: 1, wrap: true }),
       width: pf('width', { label: 'Vane width', unit: '× R', ...LIMITS.width, step: 0.002, decimals: 3 }),
     };

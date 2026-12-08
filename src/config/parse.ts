@@ -6,8 +6,8 @@ export const LIMITS = {
   width: { min: 0.002, max: 0.2 },
   offset: { min: -0.9, max: 0.9 },
   obstruction: { min: 0, max: 0.9 },
-  splay: { min: 0, max: 90 },
-  separation: { min: 0, max: 0.9 },
+  splay: { min: 0, max: 120 },
+  separation: { min: -0.9, max: 0.9 },
 } as const;
 
 export const DEFAULT_OBSTRUCTION = 0.33;
@@ -24,6 +24,9 @@ export function normalizeAngle(deg: number): number {
 /**
  * Expand pairs mode into individual vanes: spoke k at φ = rotation + k·360/pairs
  * carries vanes at φ ± splay/2 with offsets ±separation/2, forming a V.
+ * Positive separation: the V opens away from the spoke's far end (the lines
+ * cross behind the centre). Negative: the lines cross out along the spoke, a V
+ * pointing at the secondary, as on Roman's bipods.
  */
 export function expandPairs(spec: PairsSpec): Strut[] {
   const struts: Strut[] = [];

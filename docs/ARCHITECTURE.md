@@ -19,10 +19,10 @@ export function getPreset(id: string): Preset | undefined;
 ```
 - hubble: obstruction 0.33, 4 radial vanes at 0/90/180/270, width 0.02 → 4 spikes.
 - tri: obstruction 0.33, 3 radial vanes at 90/210/330, width 0.02 → 6 spikes.
-- roman: `approximate: true`, obstruction 0.32, pairs mode
-  `{pairs: 3, splay: 16, separation: 0.2, rotation: 90, width: 0.025}` → 12 spikes.
-  Description must say the strut geometry is not taken from Roman's published pupil mask and
-  that this is an approximation.
+- roman: `approximate: true` (measured to about ±1°), obstruction 0.30, six individual struts
+  (no `pairs`): spokes 90/212.5/327.5°, each pair at spoke ± 47.25° with offsets ∓0.18, width
+  0.064 → 12 spikes. Description cites the Phase C pupil (Riggs/JPL 2020, via IPAC), the STPSF
+  WFI pupil, and Krist et al. 2023. See the comment in presets.ts.
 - none: obstruction 0.33, no struts → 0 spikes.
 
 ### `config/parse.ts`
@@ -30,7 +30,7 @@ export function getPreset(id: string): Preset | undefined;
 export const LIMITS: {
   maxStruts: 12; maxPairs: 6;
   width: {min: 0.002, max: 0.2}; offset: {min: -0.9, max: 0.9};
-  obstruction: {min: 0, max: 0.9}; splay: {min: 0, max: 90}; separation: {min: 0, max: 0.9};
+  obstruction: {min: 0, max: 0.9}; splay: {min: 0, max: 120}; separation: {min: -0.9, max: 0.9};
 };
 export function expandPairs(spec: PairsSpec): Strut[];
 export function normalizeAngle(deg: number): number;          // to [0, 360)

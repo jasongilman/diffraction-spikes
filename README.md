@@ -39,10 +39,10 @@ page styles do not leak in.
 | `struts` | JSON | – | Custom vanes: `Strut[]` or `{"obstruction": 0.3, "struts": [...]}` |
 | `obstruction` | 0–0.9 | from preset | Secondary-mirror radius as a fraction of the aperture radius |
 | `pairs` | 1–6 | – | Pairs mode: number of V-shaped vane pairs (spokes) |
-| `splay` | 0–90 (°) | 16 | Pairs mode: full angle between the two vanes of a pair |
-| `pair-separation` | 0–0.9 | 0.2 | Pairs mode: separation of the two vanes at the centre (× R) |
+| `splay` | 0–120 (°) | 16 | Pairs mode: full angle between the two vanes of a pair |
+| `pair-separation` | −0.9–0.9 | 0.2 | Pairs mode: separation of the two vanes at the centre (× R). Negative values make each V point inward, crossing out along its spoke |
 | `pair-rotation` | degrees | 90 | Pairs mode: angle of the first spoke |
-| `strut-width` | 0.002–0.2 | 0.02 (0.025 in pairs mode and `roman`) | Vane width (× R) for presets and pairs mode |
+| `strut-width` | 0.002–0.2 | 0.02 (0.025 in pairs mode, 0.064 for `roman`) | Vane width (× R) for presets and pairs mode |
 | `views` | `both`, `3d`, `sensor` | `both` | Which views to show |
 | `controls` | `true`, `false` | `true` | `false` hides the control panel (a Play/Pause button stays) |
 | `stretch` | `asinh`, `log` | `asinh` | Brightness stretch of the sensor image |
@@ -190,12 +190,29 @@ are exaggerated (a few degrees, where the real ones are microradians), as its la
 
 - **hubble:** 4 radial vanes at 0/90/180/270°, obstruction 0.33, giving 4 spikes.
 - **tri:** 3 radial vanes at 90/210/330°, giving 6 spikes.
-- **roman:** three V-shaped pairs (`pairs: 3, splay: 16°, separation: 0.2, rotation: 90°`,
-  width 0.025), obstruction 0.32, giving 12 spikes. **This is an approximation.** The strut
-  angles and widths are not taken from the Nancy Grace Roman Space Telescope's published pupil
-  mask (Roman's real pupil masks are distributed with STPSF), so the preset only reproduces the
-  general layout (six distinct vane directions). The element shows an "Approximate geometry"
-  note while it is selected.
+- **roman:** the Nancy Grace Roman Space Telescope's six tubes, in three V-shaped bipod pairs,
+  giving 12 spikes. Measured from the Phase C entrance-pupil ray-trace (A.J. Riggs, JPL,
+  2020-05-13, published on IPAC's
+  [Roman coronagraph pupil masks page](https://roman.ipac.caltech.edu/page/coronagraph-pupil-masks-html))
+  and checked against STPSF's WFI pupil for detector WFI01 (directions agree within about 1°).
+  Obscuration diameter 0.3 D and strut width 0.032 D are from Krist et al. 2023, JATIS 9(4),
+  045002. In this project's units:
+  - obstruction 0.30 R; every tube 0.064 R wide and offset 0.18 R from the optical axis (not
+    radial, which is why Roman has 12 spikes rather than 6; Melchior, Spergel & Lanz 2018,
+    arXiv:1708.00022);
+  - spokes (where each pair's V points) at 90°, 212.5° and 327.5°, i.e. 12:00, about 7:55 and
+    about 4:05 on a clock face: mirror-symmetric about the vertical but about 2.5° off exact
+    three-fold symmetry;
+  - each pair's tubes 94.5° apart in projection, their lines crossing 0.245 R (0.12 D) out
+    along the spoke, behind the secondary. They emerge from the obscuration about 0.054 D apart
+    and reach the rim 0.60 D apart, matching the measured pupil.
+
+  Because the spokes are not evenly spaced, this preset uses individual struts rather than pairs
+  mode. The published pupils don't say whether they are seen from the front or the back; a
+  left-right flip changes nothing, but a top-bottom flip would put the single pair at 6:00.
+  The element marks the geometry as measured to about ±1° while the preset is selected. Roman's
+  per-filter WFI pupil masks are somewhat larger (for example struts 0.035–0.045 D wide on
+  F213), which this preset does not model.
 - **none:** obstruction only, no vanes. You get an Airy-like ring pattern and no spikes.
 
 ## Accessibility and embedding notes

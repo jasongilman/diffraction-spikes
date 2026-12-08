@@ -245,10 +245,10 @@ try {
     const approxShown = await page.evaluate(() => !document.querySelector('#main-demo').shadowRoot.querySelector('.approx').hidden);
     check(approxShown, 'approximate-geometry note shown for roman');
     const pairsChecked = await page.evaluate(() => {
-      const r = document.querySelector('#main-demo').shadowRoot.querySelector('input[type=radio][value=pairs]');
+      const r = document.querySelector('#main-demo').shadowRoot.querySelector('input[type=radio][value=struts]');
       return r.checked;
     });
-    check(pairsChecked, 'roman switches the controls to pairs mode');
+    check(pairsChecked, 'roman shows its six measured struts in individual-struts mode');
     await sleep(2500);
     await page.locator('#main-demo').screenshot({ path: join(outDir, 'wide-light-roman.png') });
     const sr = await sensorStats(page);
