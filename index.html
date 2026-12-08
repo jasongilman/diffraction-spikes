@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Diffraction spikes: why stars look like stars</title>
-  <meta name="description" content="An interactive explainer of how a telescope's spider vanes produce diffraction spikes." />
+  <meta name="description" content="An interactive explainer of how a telescope's spider vanes and mirror shape produce diffraction spikes." />
   <link rel="stylesheet" href="/src/app/styles.css" />
   <script>
     // Apply the saved page theme before first paint.
@@ -41,11 +41,19 @@
         A straight edge spreads light only at right angles to itself, so each strut draws a line of
         light <strong>perpendicular</strong> to it, on both sides of the star. Parallel struts share a
         line. That is why Hubble's four-strut cross makes 4 spikes, three struts make 6, and the
-        count is always <strong>2 × the number of distinct strut directions</strong>.
+        count is always <strong>2 × the number of distinct edge directions</strong>.
       </p>
       <p>
-        Below, add, remove and drag the struts around the telescope's opening and watch the star
-        change. The star image is not a drawing: it is the squared magnitude of the Fourier transform
+        Struts are not the only straight edges. Hubble's mirror is round, so its edge diffracts
+        light evenly in every direction and adds rings, not spikes. A square or hexagonal mirror has
+        straight edges of its own, and they make spikes in the same way. The James Webb Space
+        Telescope's mirror is 18 hexagons, and its outline and the gaps between segments all run in
+        three directions: that is where its 6 big spikes come from. Its vertical strut adds the 2
+        small horizontal ones.
+      </p>
+      <p>
+        Below, pick a mirror shape, add, remove and drag the struts around the telescope's opening,
+        and watch the star change. The star image is not a drawing: it is the squared magnitude of the Fourier transform
         of the aperture, which is the probability map of where each photon lands, and it builds up one
         photon at a time. Spikes show only on bright stars because they hold a tiny share of the
         light: a faint star's few photons leave them buried in the noise.
@@ -53,7 +61,7 @@
     </section>
 
     <section class="card controls" aria-labelledby="controls-title">
-      <h2 id="controls-title" class="vh">Struts</h2>
+      <h2 id="controls-title" class="vh">Mirror and struts</h2>
       <div class="editor-box" id="editor-host"></div>
       <div class="controls-side">
         <div class="badge" role="status" aria-live="polite" aria-atomic="true">
@@ -64,8 +72,21 @@
           <div class="btn-group" id="presets">
             <button type="button" class="btn" data-preset="hubble" aria-pressed="false">Hubble</button>
             <button type="button" class="btn" data-preset="roman" aria-pressed="false">Roman</button>
+            <button type="button" class="btn" data-preset="jwst" aria-pressed="false">JWST</button>
+            <button type="button" class="btn" data-preset="keck" aria-pressed="false">Keck</button>
           </div>
           <p class="hint" id="preset-note"></p>
+        </div>
+        <div class="control-group">
+          <h3>Primary mirror</h3>
+          <div class="btn-group" id="apertures" role="group" aria-label="Primary mirror shape">
+            <button type="button" class="btn" data-aperture="circle" aria-pressed="true">Circle</button>
+            <button type="button" class="btn" data-aperture="square" aria-pressed="false">Square</button>
+            <button type="button" class="btn" data-aperture="hexagon" aria-pressed="false">Hexagon</button>
+            <button type="button" class="btn" data-aperture="jwst" aria-pressed="false">JWST segments</button>
+            <button type="button" class="btn" data-aperture="keck" aria-pressed="false">Keck segments</button>
+          </div>
+          <p class="hint" id="aperture-note"></p>
         </div>
         <div class="control-group">
           <h3>Struts <span class="hint inline" id="strut-tally"></span></h3>
@@ -73,6 +94,7 @@
           <div class="btn-group">
             <button type="button" class="btn btn-primary" id="add-strut">Add strut</button>
             <button type="button" class="btn" id="remove-strut">Remove selected</button>
+            <button type="button" class="btn" id="clear-struts">Remove all</button>
           </div>
           <p class="hint">
             Drag a numbered handle (or the strut itself) around the circle to turn it. With a handle
@@ -133,8 +155,12 @@
   <footer class="wrap site-footer">
     <p>
       The aperture is drawn as seen from the star: x right, y up, angles counter-clockwise from the
-      right. Diffraction angles in the 3D view are exaggerated. Roman's strut geometry is measured
-      from its published pupil and good to about 1°.
+      right. Diffraction angles in the 3D view are exaggerated, and it always draws a round primary
+      mirror. Roman's strut geometry is measured from its published pupil and good to about 1°.
+      JWST's segments and struts follow STPSF's model of its pupil, and Keck's follow the hcipy model
+      (van Kooten et al. 2022). The circle, square and hexagon comparison follows NASA's
+      <a href="https://science.nasa.gov/asset/webb/webbs-diffraction-spikes">Webb's Diffraction
+      Spikes</a> infographic.
     </p>
   </footer>
 </body>

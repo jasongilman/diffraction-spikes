@@ -1,4 +1,5 @@
 import type { Strut, TelescopeConfig } from '../config/types';
+import { apertureSampler } from './aperture';
 
 /** Strut geometry precomputed for fast point tests. */
 interface StrutGeom {
@@ -33,18 +34,25 @@ export function pupilTransmissionAt(config: TelescopeConfig, x: number, y: numbe
   const r2 = x * x + y * y;
   const eps = config.obstruction;
   if (r2 > 1 || r2 < eps * eps) return 0;
+  if (!apertureSampler(config.aperture).contains(x, y)) return 0;
   for (const s of config.struts) if (pointInStrut(s, x, y)) return 0;
   return 1;
 }
 
 /**
  * Anti-aliased n x n mask (raster convention), supersample^2 samples per pixel.
- * Each pixel value is the fraction of its stratified sub-samples that are open.
+ * Each pixel value is the mean open fraction of its stratified sub-samples.
+ * A sub-sample is open or blocked by the obstruction, the vanes and the
+ * mirror's outline; segment gaps, which are much thinner than a sub-sample
+ * (JWST's are about a quarter of a 256-pixel pupil's pixel), are box-filtered
+ * across their width instead, so they dim the pixels they cross by the right
+ * amount rather than being hit or missed.
  */
 export function rasterizePupil(config: TelescopeConfig, n: number, supersample = 4): Float32Array {
   const ss = Math.max(1, Math.floor(supersample));
   const out = new Float32Array(n * n);
   const geoms = config.struts.map(strutGeom).filter((g) => g.halfWidth > 0);
+  const aperture = apertureSampler(config.aperture);
   const eps2 = config.obstruction * config.obstruction;
   const pix = 2 / n; // pixel size in pupil units
   const sub = pix / ss;
@@ -77,7 +85,7 @@ export function rasterizePupil(config: TelescopeConfig, n: number, supersample =
               break;
             }
           }
-          if (!blocked) open++;
+          if (!blocked) open += aperture.coverage(x, y, sub);
         }
       }
       out[iy * n + ix] = open * inv;
@@ -98,7 +106,9 @@ function chordIntegral(r: number, a: number, b: number): number {
 
 /**
  * Analytic clear-aperture area in units of R² (so π for an unobstructed
- * aperture), ignoring overlaps between struts. A vane strip at perpendicular
+ * round aperture), ignoring overlaps between struts. For other mirror shapes
+ * the vanes are still measured out to radius 1, so the result is only
+ * approximate there. A vane strip at perpendicular
  * distance s from the axis covers a length sqrt(1 - s²) - sqrt(ε² - s²) of
  * the annulus ε ≤ |p| ≤ 1 (measured from its foot point outward); integrate
  * that over the vane's width.

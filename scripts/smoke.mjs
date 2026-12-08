@@ -6,7 +6,9 @@
 // Serves dist/ with `vite preview`, loads it in headless Chromium (Playwright)
 // and checks: no console or page errors, the spike count for Hubble (4), the
 // exposure passes a million photons, adding a strut and dragging it changes
-// its angle and the count, the Roman preset gives 12, removing a strut works.
+// its angle and the count, the Roman preset gives 12, removing a strut works,
+// JWST gives 8 (6 without struts), a bare square mirror 4, a bare circle 0 and
+// Keck 6.
 // Saves a screenshot to --out (default: $TMPDIR/diffraction-spikes-smoke).
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -81,6 +83,18 @@ try {
   check((await count()) === '12', 'Roman preset shows 12 spikes');
   await page.locator('.strut-list .chip-remove').first().click();
   check((await page.locator('.strut-editor .handle').count()) === 5, 'removing a strut removes its handle');
+
+  await page.click('[data-preset=jwst]');
+  check((await count()) === '8', 'JWST preset shows 8 spikes');
+  check((await page.locator('.strut-editor polygon.aperture').count()) === 18, 'JWST mirror draws 18 segments');
+  await page.click('#clear-struts');
+  check((await count()) === '6', 'JWST mirror without struts shows 6 spikes');
+  await page.click('[data-aperture=square]');
+  check((await count()) === '4', 'a bare square mirror shows 4 spikes');
+  await page.click('[data-aperture=circle]');
+  check((await count()) === '0', 'a bare round mirror shows no spikes');
+  await page.click('[data-preset=keck]');
+  check((await count()) === '6', 'Keck preset shows 6 spikes');
 
   await page.waitForTimeout(2000);
   await page.screenshot({ path: join(outDir, 'page.png') });

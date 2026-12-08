@@ -97,7 +97,7 @@ describe('parseStrutsAttribute', () => {
 
 describe('presets', () => {
   it('are complete and in display order', () => {
-    expect(PRESET_IDS).toEqual(['hubble', 'tri', 'roman', 'none']);
+    expect(PRESET_IDS).toEqual(['hubble', 'tri', 'roman', 'jwst', 'keck', 'none']);
     for (const id of PRESET_IDS) expect(getPreset(id)?.id).toBe(id);
     expect(getPreset('toString')).toBeUndefined();
     expect(getPreset('nope')).toBeUndefined();

@@ -2,7 +2,9 @@
  * Shared types and coordinate conventions for the diffraction-spikes page.
  *
  * PUPIL COORDINATES (used everywhere: pupil mask, PSF image, 3D model):
- *   - Units: the primary aperture radius R = 1. The aperture is the unit disc.
+ *   - Units: the primary aperture radius R = 1. The mirror fits exactly in the
+ *     unit disc: a round mirror is the disc, other shapes (physics/aperture.ts)
+ *     touch it at their farthest points, so D is the circumscribed diameter.
  *   - x to the right, y up, as seen looking from the star toward the telescope
  *     (i.e. looking down the optical axis in the direction light travels).
  *   - Angles in degrees, counter-clockwise from +x.
@@ -38,7 +40,12 @@ export interface Strut {
  * offset·n (inside the secondary obstruction when |offset| < obstruction) and
  * runs out to the aperture edge.
  */
+/** Primary-mirror shape (see physics/aperture.ts). */
+export type ApertureId = 'circle' | 'square' | 'hexagon' | 'jwst' | 'keck';
+
 export interface TelescopeConfig {
+  /** Primary-mirror shape. Absent means 'circle'. */
+  aperture?: ApertureId;
   /** Secondary-mirror obstruction radius as a fraction of the aperture radius (0..0.9). */
   obstruction: number;
   /** 0..12 vanes. */
@@ -66,7 +73,7 @@ export interface PairsSpec {
   width: number;
 }
 
-export type PresetId = 'hubble' | 'tri' | 'roman' | 'none';
+export type PresetId = 'hubble' | 'tri' | 'roman' | 'jwst' | 'keck' | 'none';
 
 export interface Preset {
   id: PresetId;

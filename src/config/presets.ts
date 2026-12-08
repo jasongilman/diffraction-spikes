@@ -45,6 +45,31 @@ function romanStruts(): Strut[] {
   ]);
 }
 
+/**
+ * JWST, from STPSF's analytic pupil (spacetelescope/stpsf, stpsf/constants.py:
+ * segment and strut vertices from Ball drawing 2220169 Rev B and the OTE
+ * Cryogenic Optics ICD). Seen from the star with +V3 up: the hexagons have
+ * flat tops (see the 'jwst' aperture) and the three struts are radial, at
+ * 90° (straight up) and 240°/300° (each 30° either side of straight down,
+ * parallel to segment edges). Widths 0.119 m (upper) and 0.122 m (lower), in
+ * units of the 3.30 m circumscribed radius. The secondary (0.74 m across)
+ * hides entirely in the missing central segment.
+ */
+const JWST_STRUTS: Strut[] = [
+  { angle: 90, width: 0.036, offset: 0 },
+  { angle: 240, width: 0.037, offset: 0 },
+  { angle: 300, width: 0.037, offset: 0 },
+];
+
+/**
+ * Keck I/II, following the hcipy make_keck_aperture layout (van Kooten et al.
+ * 2022): flat-top segments, a central obscuration of about 2.6 m (0.237 R of
+ * the 5.48 m circumscribed radius) and six radial vanes about 26 mm wide
+ * (0.0047 R) at 0°, 60°, …, parallel to the segment edges. Keck is alt-az, so
+ * on the sky the whole pupil turns; only its own geometry matters here.
+ */
+const KECK_STRUTS: Strut[] = radial([0, 60, 120, 180, 240, 300], 0.0047);
+
 export const PRESETS: Record<PresetId, Preset> = {
   hubble: {
     id: 'hubble',
@@ -77,6 +102,27 @@ export const PRESETS: Record<PresetId, Preset> = {
     approximate: true,
     config: { obstruction: 0.3, struts: romanStruts() },
   },
+  jwst: {
+    id: 'jwst',
+    label: 'JWST (18 hexagonal segments, 3 struts)',
+    description:
+      'The James Webb Space Telescope: 18 hexagonal segments and three struts. The hexagons\' edges ' +
+      'and the gaps between them run in three directions and make 6 big spikes. The two lower struts ' +
+      'run parallel to segment edges, so they only strengthen those; the vertical strut adds the 2 ' +
+      'small horizontal spikes, for 8 in all. Geometry from STPSF\'s JWST pupil.',
+    approximate: true,
+    config: { aperture: 'jwst', obstruction: 0.11, struts: JWST_STRUTS },
+  },
+  keck: {
+    id: 'keck',
+    label: 'Keck (36 hexagonal segments, 6 vanes)',
+    description:
+      'The W. M. Keck Observatory\'s 10 m telescopes: 36 hexagonal segments and six thin vanes. The ' +
+      'vanes run parallel to the segment edges, so everything diffracts in the same three directions ' +
+      'and the star has 6 spikes. Geometry follows the hcipy Keck pupil (van Kooten et al. 2022).',
+    approximate: true,
+    config: { aperture: 'keck', obstruction: 0.237, struts: KECK_STRUTS },
+  },
   none: {
     id: 'none',
     label: 'No vanes',
@@ -89,7 +135,7 @@ export const PRESETS: Record<PresetId, Preset> = {
 };
 
 /** Display order. */
-export const PRESET_IDS: PresetId[] = ['hubble', 'tri', 'roman', 'none'];
+export const PRESET_IDS: PresetId[] = ['hubble', 'tri', 'roman', 'jwst', 'keck', 'none'];
 
 export function getPreset(id: string): Preset | undefined {
   return Object.prototype.hasOwnProperty.call(PRESETS, id) ? PRESETS[id as PresetId] : undefined;
