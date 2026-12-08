@@ -14,7 +14,7 @@ from the `three` package (tree-shaken), never from a CDN. Avoid importing from
 ### `config/presets.ts`
 ```ts
 export const PRESETS: Record<PresetId, Preset>;
-export const PRESET_IDS: PresetId[];          // display order: hubble, tri, roman, none
+export const PRESET_IDS: PresetId[];          // display order: hubble, tri, roman, jwst, keck, none
 export function getPreset(id: string): Preset | undefined;
 ```
 - hubble: obstruction 0.33, 4 radial vanes at 0/90/180/270, width 0.02 → 4 spikes.
@@ -23,6 +23,10 @@ export function getPreset(id: string): Preset | undefined;
   (no `pairs`): directions 136.7/43.3, 257.5/161.4, 18.6/282.5° (pair bisectors 90/209.5/330.5°,
   splays 93.4/96.1/96.1°), offsets ∓0.18 within each pair, width 0.064 → 12 spikes. Description cites the Phase C pupil (Riggs/JPL 2020, via IPAC), the STPSF
   WFI pupil, and Krist et al. 2023. See the comment in presets.ts.
+- jwst: `approximate: true`, aperture 'jwst', obstruction 0.11 (hidden in the central hole),
+  radial struts at 90° (width 0.036) and 240°/300° (0.037), from STPSF's JWST pupil → 8 spikes.
+- keck: `approximate: true`, aperture 'keck', obstruction 0.237, six radial vanes at 0/60/…/300°,
+  width 0.0047, following hcipy's Keck pupil → 6 spikes.
 - none: obstruction 0.33, no struts → 0 spikes.
 
 ### `config/parse.ts`
@@ -34,8 +38,8 @@ export const LIMITS: {
 };
 export function expandPairs(spec: PairsSpec): Strut[];
 export function normalizeAngle(deg: number): number;          // to [0, 360)
-export function sanitizeConfig(c: Partial<TelescopeConfig>): TelescopeConfig; // clamp, drop bad, max 12
-/** Parse the JSON in a `struts` attribute: either Strut[] or {obstruction?, struts}. Throws a readable Error on bad input. */
+export function sanitizeConfig(c: Partial<TelescopeConfig>): TelescopeConfig; // clamp, drop bad, max 12; aperture kept only if a known non-circle id
+/** Parse the JSON in a `struts` attribute: either Strut[] or {aperture?, obstruction?, struts}. Throws a readable Error on bad input. */
 export function parseStrutsAttribute(json: string): Partial<TelescopeConfig>;
 ```
 `expandPairs`: spoke k (k = 0..pairs-1) at φ = rotation + k·360/pairs; emits
@@ -53,15 +57,36 @@ export function fft2d(re: Float64Array, im: Float64Array, n: number, inverse?: b
 export function isPowerOfTwo(n: number): boolean;
 ```
 
+### `physics/aperture.ts`
+```ts
+export const APERTURES: Record<ApertureId, ApertureInfo>;   // label, description, spec
+export const APERTURE_IDS: ApertureId[];                     // circle, square, hexagon, jwst, keck
+export function isApertureId(v: unknown): v is ApertureId;
+/** Point test and open fraction of a sample of side `size` (segment gaps box-filtered across their width). */
+export function apertureSampler(id: ApertureId | undefined): { contains(x, y): boolean; coverage(x, y, size): number };
+/** Directions (deg, [0, 180)) of the mirror's straight edges; [] for the circle. */
+export function apertureEdgeDirections(id: ApertureId | undefined): number[];
+/** One closed polygon per segment (one for square/hexagon, none for the circle), for drawing. */
+export function apertureOutlines(id: ApertureId | undefined): [number, number][][];
+export function apertureArea(id: ApertureId | undefined): number;   // units of R²
+export function segmentLattice(spec: SegmentedSpec): SegmentLattice;
+```
+Every shape fits the unit disc with its farthest point at radius 1 (D is the circumscribed
+diameter). Absent `config.aperture` means the circle. Segmented mirrors are a hexagonal lattice
+of cells (flat-to-flat = pitch = segment + gap) with `rings` rings around a missing centre; a
+segment is its cell shrunk by gap/2 on each side. A sample's open fraction is box-filtered
+across the cell edge nearest to it: the gap if the neighbour is a segment, everything beyond the
+segment's edge if not. Outline and segment edges share one set of directions.
+
 ### `physics/pupil.ts`
 ```ts
-/** Transmission (0..1) at a point in pupil coordinates. Exact, no anti-aliasing. */
+/** Transmission (0..1) at a point in pupil coordinates (mirror shape included). Exact, no anti-aliasing. */
 export function pupilTransmissionAt(config: TelescopeConfig, x: number, y: number): 0 | 1;
 /** True if (x, y) lies on strut s (ignores aperture/obstruction). */
 export function pointInStrut(s: Strut, x: number, y: number): boolean;
 /** Anti-aliased n x n mask (raster convention), supersample^2 samples per pixel. */
 export function rasterizePupil(config: TelescopeConfig, n: number, supersample?: number): Float32Array;
-/** Open-area fraction helpers for tests and UI: analytic area of the clear aperture ignoring strut overlaps. */
+/** Analytic area of the clear aperture ignoring strut overlaps. Round mirrors only (ignores config.aperture). */
 export function approxOpenArea(config: TelescopeConfig): number;
 ```
 
@@ -81,16 +106,18 @@ at θ yields a spike at θ+90° in the displayed (row 0 = top) image.
 export type SpikeInput = Strut[] | TelescopeConfig;
 /** Struts with some part visible in the aperture annulus, outside every vane of a different direction. Drops width <= 0. */
 export function visibleStruts(input: SpikeInput, tolDeg?: number): Strut[];
-/** Distinct directions (mod 180°) of the visible struts. Groups span at most tolDeg (greedy from the smallest angle, circular merge across 180° ≡ 0°), so adding a strut never lowers the count. Returns sorted mean angles in [0,180). */
-export function distinctDirections(input: SpikeInput, tolDeg?: number): number[]; // default tol 0.5
+/** Distinct edge directions (mod 180°) of the visible struts and the mirror's edges, with what makes each. Groups span at most tolDeg (greedy from the smallest angle, circular merge across 180° ≡ 0°), so adding a strut never lowers the count. Sorted by mean angle in [0,180). */
+export function spikeDirections(input: SpikeInput, tolDeg?: number): { angle: number; mirror: boolean; struts: number[] }[]; // default tol 0.5
+/** spikeDirections(input).map(d => d.angle). */
+export function distinctDirections(input: SpikeInput, tolDeg?: number): number[];
 /** 2 × distinctDirections(input).length. */
 export function expectedSpikeCount(input: SpikeInput, tolDeg?: number): number;
-/** Directions (degrees, [0,360)) in which spikes appear: each distinct strut direction + 90 and + 270. */
+/** Directions (degrees, [0,360)) in which spikes appear: each distinct edge direction + 90 and + 270. */
 export function spikeAngles(input: SpikeInput, tolDeg?: number): number[];
 ```
 A vane hidden entirely under a wider vane of another direction leaves the pupil (and the PSF)
 unchanged, so it does not count; visibility is tested on a grid of sample points across and
-along each vane between the obstruction and the rim.
+along each vane between the obstruction and the rim, inside the mirror.
 
 ### `physics/sampler.ts`
 ```ts
@@ -270,11 +297,14 @@ Primary (concave), Sensor) are positioned each frame from projected world points
 ## app/ and the page
 
 ### `index.html` + `src/main.ts`
-One static page: preamble, controls card (aperture diagram, spike-count badge, Hubble/Roman
-preset buttons, strut chip list with × remove, Add strut / Remove selected), then the views: the
+One static page: preamble, controls card (aperture diagram, spike-count badge, Hubble/Roman/
+JWST/Keck preset buttons, primary-mirror shape buttons, strut chip list with × remove, Add strut
+/ Remove selected / Remove all), then the views: the
 sensor (SensorView canvas, Pause/Reset photons) beside the 3D scene (TelescopeScene, camera
 buttons). `main.ts` owns the state (`cfg: TelescopeConfig`, `selected` strut index, the preset
-the struts still match) and is the only module that touches the page DOM.
+the config still matches) and is the only module that touches the page DOM. Changing the mirror
+keeps the struts; the preset button stays lit only if mirror and struts still match a preset.
+The 3D scene ignores `cfg.aperture` and draws a round primary; its label says so.
 - Every edit goes through `setConfig` (sanitised): re-renders the controls, schedules a 3D
   update (coalesced to one `scene.setConfig` + `setHighlightedStrut` per animation frame),
   updates the sensor's pink edge ticks for the selected strut, and requests a PSF.
@@ -296,11 +326,13 @@ export function angleForRim(s: Strut, rimAngle: number): number;            // i
 export class StrutEditor {
   constructor(cb: { onMove(i, angle); onSelect(i); onRemove(i); onDrag?(dragging) });
   readonly element: SVGSVGElement;
-  render(struts: Strut[], obstruction: number, selected: number): void; // updates in place
+  render(struts: Strut[], obstruction: number, selected: number, aperture?: ApertureId): void; // updates in place
   focusHandle(index: number): void;
 }
 ```
-SVG of the aperture (seen from the star, y up) with the obstruction, the vanes (drawn at least
+SVG of the aperture (seen from the star, y up) with the mirror (a disc, or one polygon per
+segment inside a dashed tube circle; segment gaps drawn as thin lines), the obstruction, the
+vanes (which run out to the tube, the unit circle; drawn at least
 0.03 R wide) and one numbered handle per vane on a track just outside the rim. Dragging a handle
 or vane (pointer captured on the SVG) moves the vane so its rim end follows the pointer, in 0.5°
 steps; offset vanes (Roman) keep their offset. Handles are `role="slider"`: arrows turn by 1°

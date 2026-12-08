@@ -1,4 +1,5 @@
 import type { PairsSpec, Strut, TelescopeConfig } from './types';
+import { APERTURE_IDS, isApertureId } from '../physics/aperture';
 
 export const LIMITS = {
   maxStruts: 12,
@@ -53,7 +54,10 @@ function sanitizeStrut(s: unknown): Strut | null {
   };
 }
 
-/** Clamp every field to LIMITS, drop malformed/non-finite struts, keep at most 12. */
+/**
+ * Clamp every field to LIMITS, drop malformed/non-finite struts, keep at most
+ * 12. An unknown or missing aperture becomes absent (a round mirror).
+ */
 export function sanitizeConfig(c: Partial<TelescopeConfig>): TelescopeConfig {
   const obs = c.obstruction;
   const obstruction =
@@ -64,7 +68,7 @@ export function sanitizeConfig(c: Partial<TelescopeConfig>): TelescopeConfig {
     .map(sanitizeStrut)
     .filter((s): s is Strut => s !== null)
     .slice(0, LIMITS.maxStruts);
-  return { obstruction, struts };
+  return isApertureId(c.aperture) && c.aperture !== 'circle' ? { aperture: c.aperture, obstruction, struts } : { obstruction, struts };
 }
 
 function describe(v: unknown): string {
@@ -88,7 +92,7 @@ function parseStrutEntry(v: unknown, i: number): Strut {
 }
 
 /**
- * Parse the JSON in a `struts` attribute: either Strut[] or {obstruction?, struts}.
+ * Parse the JSON in a `struts` attribute: either Strut[] or {aperture?, obstruction?, struts}.
  * Missing width/offset default to 0.02 / 0. Values are not clamped here; pass
  * the result through sanitizeConfig. Throws a readable Error on bad input.
  */
@@ -114,6 +118,12 @@ export function parseStrutsAttribute(json: string): Partial<TelescopeConfig> {
         throw new Error('struts attribute "obstruction" must be a finite number');
       }
       result.obstruction = o.obstruction;
+    }
+    if (o.aperture !== undefined) {
+      if (!isApertureId(o.aperture)) {
+        throw new Error(`struts attribute "aperture" must be one of ${APERTURE_IDS.join(', ')}; got ${JSON.stringify(o.aperture)}`);
+      }
+      result.aperture = o.aperture;
     }
   } else {
     throw new Error(`struts attribute must be an array of struts or {"obstruction", "struts"}, got ${describe(data)}`);

@@ -1,4 +1,5 @@
 import type { Strut, TelescopeConfig } from '../config/types';
+import { apertureEdgeDirections, apertureSampler } from './aperture';
 import { pointInStrut } from './pupil';
 
 /**
@@ -8,8 +9,11 @@ import { pointInStrut } from './pupil';
  * and 180°, or offset copies) share the same pair.
  *
  * Only vanes that actually change the pupil count: a vane lying entirely
- * under a wider vane of another direction (or inside the obstruction) leaves
- * the pupil, and so the PSF, unchanged.
+ * under a wider vane of another direction (or inside the obstruction, or
+ * outside the mirror) leaves the pupil, and so the PSF, unchanged.
+ *
+ * The mirror's own straight edges (outline and segment gaps) diffract in the
+ * same way, so their directions join the struts'. A round mirror has none.
  */
 
 const mod = (a: number, m: number) => ((a % m) + m) % m;
@@ -38,7 +42,8 @@ const ALONG = 48;
  * and non-finite vanes are dropped.
  */
 export function visibleStruts(input: SpikeInput, tolDeg = 0.5): Strut[] {
-  const { obstruction, struts } = toConfig(input);
+  const { obstruction, struts, aperture } = toConfig(input);
+  const mirror = apertureSampler(aperture);
   const valid = struts.filter((s) => s.width > 0 && Number.isFinite(s.angle) && Number.isFinite(s.offset));
   const eps = Math.max(0, obstruction);
   return valid.filter((s, i) => {
@@ -57,45 +62,67 @@ export function visibleStruts(input: SpikeInput, tolDeg = 0.5): Strut[] {
         const t = t0 + ((k + 0.5) / ALONG) * (t1 - t0);
         const x = -c * uy + t * ux;
         const y = c * ux + t * uy;
-        if (!others.some((o) => pointInStrut(o, x, y))) return true;
+        if (mirror.contains(x, y) && !others.some((o) => pointInStrut(o, x, y))) return true;
       }
     }
     return false;
   });
 }
 
-/**
- * Distinct directions (modulo 180°) of the visible struts. Directions are
- * grouped so that no group spans more than tolDeg (greedy from the smallest
- * angle, which gives the fewest groups and never decreases when a strut is
- * added), with a circular merge across 180° ≡ 0°. Returns sorted
- * representative (mean) angles in [0, 180).
- */
-export function distinctDirections(input: SpikeInput, tolDeg = 0.5): number[] {
-  const dirs = visibleStruts(input, tolDeg)
-    .map((s) => mod(s.angle, 180))
-    .sort((a, b) => a - b);
-  if (dirs.length === 0) return [];
+/** A diffracting direction and what makes it. */
+export interface SpikeDirection {
+  /** Direction of the edges, degrees in [0, 180). The spikes run at +90° and +270°. */
+  angle: number;
+  /** The mirror's outline or segment gaps run this way. */
+  mirror: boolean;
+  /** Indices (into config.struts) of the visible struts that run this way. */
+  struts: number[];
+}
 
-  const groups: number[][] = [[dirs[0]]];
-  for (let i = 1; i < dirs.length; i++) {
+/**
+ * Distinct edge directions (modulo 180°) of the visible struts and the
+ * mirror's edges. Directions are grouped so that no group spans more than
+ * tolDeg (greedy from the smallest angle, which gives the fewest groups and
+ * never decreases when a strut is added), with a circular merge across
+ * 180° ≡ 0°. Sorted by angle; each angle is the group's mean.
+ */
+export function spikeDirections(input: SpikeInput, tolDeg = 0.5): SpikeDirection[] {
+  const config = toConfig(input);
+  const visible = new Set(visibleStruts(config, tolDeg));
+  const items: { d: number; strut: number }[] = [
+    ...apertureEdgeDirections(config.aperture).map((d) => ({ d: mod(d, 180), strut: -1 })),
+    ...config.struts.flatMap((s, i) => (visible.has(s) ? [{ d: mod(s.angle, 180), strut: i }] : [])),
+  ].sort((a, b) => a.d - b.d);
+  if (items.length === 0) return [];
+
+  const groups: (typeof items)[] = [[items[0]]];
+  for (let i = 1; i < items.length; i++) {
     const g = groups[groups.length - 1];
-    if (dirs[i] - g[0] <= tolDeg) g.push(dirs[i]);
-    else groups.push([dirs[i]]);
+    if (items[i].d - g[0].d <= tolDeg) g.push(items[i]);
+    else groups.push([items[i]]);
   }
   // Wrap-around: the last group may join the first across 180° ≡ 0° if the
   // combined group still spans no more than tolDeg.
   if (groups.length > 1) {
     const first = groups[0];
     const last = groups[groups.length - 1];
-    if (first[first.length - 1] - (last[0] - 180) <= tolDeg) {
-      groups[0] = [...last.map((d) => d - 180), ...first];
+    if (first[first.length - 1].d - (last[0].d - 180) <= tolDeg) {
+      groups[0] = [...last.map((it) => ({ ...it, d: it.d - 180 })), ...first];
       groups.pop();
     }
   }
   return groups
-    .map((g) => mod(g.reduce((a, b) => a + b, 0) / g.length, 180))
-    .sort((a, b) => a - b);
+    .map((g) => ({
+      angle: mod(g.reduce((a, it) => a + it.d, 0) / g.length, 180),
+      mirror: g.some((it) => it.strut < 0),
+      struts: g.filter((it) => it.strut >= 0).map((it) => it.strut),
+    }))
+    .sort((a, b) => a.angle - b.angle);
+}
+
+/** Representative angles of spikeDirections, in [0, 180). */
+export function distinctDirections(input: SpikeInput, tolDeg = 0.5): number[] {
+  return spikeDirections(input, tolDeg).map((d) => d.angle);
 }
 
 /** 2 × distinctDirections(input).length. */
@@ -103,7 +130,7 @@ export function expectedSpikeCount(input: SpikeInput, tolDeg?: number): number {
   return 2 * distinctDirections(input, tolDeg).length;
 }
 
-/** Directions (degrees, [0,360)) in which spikes appear: each distinct strut direction + 90 and + 270. */
+/** Directions (degrees, [0,360)) in which spikes appear: each distinct edge direction + 90 and + 270. */
 export function spikeAngles(input: SpikeInput, tolDeg?: number): number[] {
   return distinctDirections(input, tolDeg)
     .flatMap((d) => [mod(d + 90, 360), mod(d + 270, 360)])

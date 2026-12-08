@@ -3,10 +3,11 @@
  * as the sensor records it (the real PSF, sampled photon by photon) beside a
  * 3D model of the telescope. Every edit to the struts updates both views.
  */
-import type { CameraPreset, PresetId, Strut, TelescopeConfig, ThemeMode } from './config/types';
+import type { ApertureId, CameraPreset, PresetId, Strut, TelescopeConfig, ThemeMode } from './config/types';
 import { LIMITS, sanitizeConfig } from './config/parse';
-import { PRESETS } from './config/presets';
-import { distinctDirections } from './physics/spikes';
+import { PRESETS, PRESET_IDS } from './config/presets';
+import { APERTURES } from './physics/aperture';
+import { spikeDirections } from './physics/spikes';
 import { SensorView } from './view2d/sensor';
 import { TelescopeScene } from './view3d/scene';
 import { PsfClient, SupersededError } from './worker/client';
@@ -62,7 +63,29 @@ const configKey = (c: TelescopeConfig) => JSON.stringify(c);
 
 function presetConfig(id: PresetId): TelescopeConfig {
   const c = PRESETS[id].config;
-  return { obstruction: c.obstruction, struts: c.struts.map((s) => ({ ...s })) };
+  return sanitizeConfig({ aperture: c.aperture, obstruction: c.obstruction, struts: c.struts.map((s) => ({ ...s })) });
+}
+
+/** The preset a config matches exactly, if any. */
+function matchingPreset(c: TelescopeConfig): PresetId | null {
+  const key = configKey(sanitizeConfig(c));
+  return PRESET_IDS.find((id) => configKey(presetConfig(id)) === key) ?? null;
+}
+
+const apertureOf = (c: TelescopeConfig): ApertureId => c.aperture ?? 'circle';
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** "= 2 × …" text explaining where the spike count comes from. */
+function spikeExplanation(c: TelescopeConfig): string {
+  const dirs = spikeDirections(c);
+  const k = dirs.length;
+  if (k === 0) return '(a round mirror and no struts, so only rings)';
+  const mirror = dirs.filter((d) => d.mirror).length;
+  const strutOnly = k - mirror;
+  if (mirror === 0) return `= 2 × ${plural(k, 'distinct strut direction')}`;
+  const shared = dirs.some((d) => d.mirror && d.struts.length > 0) ? '; struts along them add none' : '';
+  if (strutOnly === 0) return `= 2 × ${plural(mirror, 'mirror edge direction')}${shared}`;
+  return `= 2 × (${plural(mirror, 'mirror edge direction')} + ${plural(strutOnly, 'other strut direction')})`;
 }
 
 /** 1234567 → "1.2 M". */
@@ -124,12 +147,14 @@ scene.onUnsupported = () => set3dAvailable(false);
 const strutList = $<HTMLUListElement>('strut-list');
 const addBtn = $<HTMLButtonElement>('add-strut');
 const removeBtn = $<HTMLButtonElement>('remove-strut');
+const clearBtn = $<HTMLButtonElement>('clear-struts');
 const playBtn = $<HTMLButtonElement>('play-toggle');
 
 // ---------------------------------------------------------------- geometry
 
 function setConfig(next: TelescopeConfig, preset: PresetId | null): void {
   cfg = sanitizeConfig(next);
+  if (preset && configKey(cfg) !== configKey(presetConfig(preset))) preset = null;
   activePreset = preset;
   if (selected >= cfg.struts.length) selected = cfg.struts.length - 1;
   if (selected < 0 && cfg.struts.length > 0) selected = 0;
@@ -145,6 +170,11 @@ function select(i: number): void {
   renderControls();
   scheduleScene();
   updateHighlightMarks();
+}
+
+function setAperture(id: ApertureId): void {
+  const next = sanitizeConfig({ ...cfg, aperture: id });
+  setConfig(next, matchingPreset(next));
 }
 
 function addStrut(): void {
@@ -169,23 +199,32 @@ function removeStrut(i: number): void {
 }
 
 function renderControls(): void {
-  editor.render(cfg.struts, cfg.obstruction, selected);
+  const aperture = apertureOf(cfg);
+  editor.render(cfg.struts, cfg.obstruction, selected, aperture);
 
-  const k = distinctDirections(cfg).length;
+  const k = spikeDirections(cfg).length;
   $('spike-count').textContent = String(2 * k);
-  $('spike-explain').textContent =
-    k === 0 ? '(no struts, so only rings)' : `= 2 × ${k} distinct strut direction${k === 1 ? '' : 's'}`;
+  $('spike-explain').textContent = spikeExplanation(cfg);
   sensorCanvas.setAttribute('aria-label', `Simulated sensor image of a star showing ${2 * k} diffraction spikes.`);
 
   for (const b of document.querySelectorAll<HTMLButtonElement>('[data-preset]')) {
     b.setAttribute('aria-pressed', String(b.dataset.preset === activePreset));
   }
   $('preset-note').textContent = activePreset ? PRESETS[activePreset].description : 'Custom struts.';
+  for (const b of document.querySelectorAll<HTMLButtonElement>('[data-aperture]')) {
+    b.setAttribute('aria-pressed', String(b.dataset.aperture === aperture));
+  }
+  $('aperture-note').textContent = APERTURES[aperture].description;
+  $('scene-label').textContent =
+    aperture === 'circle'
+      ? 'Not to scale · diffraction angles exaggerated'
+      : 'Not to scale · diffraction angles exaggerated · primary mirror drawn round';
 
   const n = cfg.struts.length;
   $('strut-tally').textContent = `${n} of ${LIMITS.maxStruts}`;
   addBtn.disabled = n >= LIMITS.maxStruts;
   removeBtn.disabled = selected < 0;
+  clearBtn.disabled = n === 0;
 
   // Rebuild the chip list only when its length changes, so focus is kept.
   if (strutList.children.length !== n) {
@@ -429,8 +468,16 @@ for (const b of document.querySelectorAll<HTMLButtonElement>('[data-preset]')) {
     setConfig(presetConfig(id), id);
   });
 }
+for (const b of document.querySelectorAll<HTMLButtonElement>('[data-aperture]')) {
+  b.addEventListener('click', () => setAperture(b.dataset.aperture as ApertureId));
+}
 addBtn.addEventListener('click', addStrut);
 removeBtn.addEventListener('click', () => removeStrut(selected));
+clearBtn.addEventListener('click', () => {
+  const next = { ...cfg, struts: [] };
+  setConfig(next, matchingPreset(next));
+  addBtn.focus();
+});
 playBtn.addEventListener('click', () => {
   userPaused = !userPaused;
   updateRunning();

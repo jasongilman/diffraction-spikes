@@ -1,14 +1,17 @@
 /**
  * Interactive aperture diagram: the telescope's opening seen from the star,
- * with the secondary obstruction and one draggable handle per spider vane.
+ * with the primary mirror's outline (and segments), the secondary
+ * obstruction and one draggable handle per spider vane. Vanes run out to the
+ * tube, the unit circle that the mirror fits in.
  *
  * Drag a handle (or the vane itself) around the circle to turn the vane; its
  * outer end follows the pointer. Arrow keys turn the focused vane by 1° (15°
  * with Shift); Delete or Backspace removes it. The editor only reports
  * intents; the app owns the struts and calls render() with the new state.
  */
-import type { Strut } from '../config/types';
+import type { ApertureId, Strut } from '../config/types';
 import { normalizeAngle } from '../config/parse';
+import { apertureOutlines } from '../physics/aperture';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 /** Radius (× aperture radius) of the track the handles move on. */
@@ -64,6 +67,9 @@ export function angleForRim(s: Strut, rimAngle: number): number {
 export class StrutEditor {
   readonly element: SVGSVGElement;
   private readonly obstructionDisc: SVGCircleElement;
+  private readonly mirrorLayer: SVGGElement;
+  private readonly rimLayer: SVGGElement;
+  private aperture: ApertureId | null = null;
   private readonly vaneLayer: SVGGElement;
   private readonly handleLayer: SVGGElement;
   private parts: VaneParts[] = [];
@@ -76,14 +82,14 @@ export class StrutEditor {
     root.setAttribute('role', 'group');
     root.setAttribute('aria-label', 'Telescope aperture seen from the star. Drag a numbered handle around the circle to turn its strut.');
 
-    root.append(
-      svg('circle', { class: 'track', r: HANDLE_TRACK }),
-      svg('circle', { class: 'aperture', r: 1 }),
-    );
+    this.mirrorLayer = svg('g', { class: 'mirror' });
+    root.append(svg('circle', { class: 'track', r: HANDLE_TRACK }), this.mirrorLayer);
     this.vaneLayer = svg('g');
     this.obstructionDisc = svg('circle', { class: 'obstruction', r: 0.33 });
+    this.rimLayer = svg('g');
     this.handleLayer = svg('g');
-    root.append(this.vaneLayer, this.obstructionDisc, svg('circle', { class: 'rim', r: 1 }), this.handleLayer);
+    root.append(this.vaneLayer, this.obstructionDisc, this.rimLayer, this.handleLayer);
+    this.setAperture('circle');
     this.element = root;
 
     root.addEventListener('pointermove', (e) => this.onPointerMove(e));
@@ -97,7 +103,28 @@ export class StrutEditor {
     root.addEventListener('pointercancel', end);
   }
 
-  render(struts: Strut[], obstruction: number, selected: number): void {
+  /** Draw the mirror: a disc, or one polygon per segment, inside the tube (unit circle). */
+  private setAperture(id: ApertureId): void {
+    if (id === this.aperture) return;
+    this.aperture = id;
+    const outlines = apertureOutlines(id);
+    const pts = (poly: [number, number][]) => poly.map(([x, y]) => `${x},${-y}`).join(' ');
+    if (outlines.length === 0) {
+      this.mirrorLayer.replaceChildren(svg('circle', { class: 'aperture', r: 1 }));
+      this.rimLayer.replaceChildren(svg('circle', { class: 'rim', r: 1 }));
+    } else {
+      this.mirrorLayer.replaceChildren(
+        svg('circle', { class: 'tube', r: 1 }),
+        ...outlines.map((poly) => svg('polygon', { class: 'aperture', points: pts(poly) })),
+      );
+      this.rimLayer.replaceChildren(
+        ...outlines.map((poly) => svg('polygon', { class: outlines.length > 1 ? 'rim segment' : 'rim', points: pts(poly) })),
+      );
+    }
+  }
+
+  render(struts: Strut[], obstruction: number, selected: number, aperture: ApertureId = 'circle'): void {
+    this.setAperture(aperture);
     this.struts = struts;
     this.selected = selected;
     this.obstructionDisc.setAttribute('r', String(obstruction));

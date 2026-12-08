@@ -4,12 +4,16 @@ A single web page that explains **how diffraction spikes form** in reflecting te
 
 **Live page:** https://jasongilman.github.io/diffraction-spikes/
 
-- **Preamble:** a short explanation of spider vanes (struts) and why they make spikes.
+- **Preamble:** a short explanation of spider vanes (struts) and mirror edges, and why they make
+  spikes.
 - **Controls:** a diagram of the telescope's aperture as the star sees it. Click **Add strut**,
   then drag its numbered handle (or the strut itself) around the circle to place it. Remove a
   strut with its × in the strut list, **Remove selected**, or Delete on a focused handle; the
-  arrow keys turn a focused handle by 1° (Shift: 15°). **Hubble** and **Roman** buttons load
-  those telescopes' struts. The expected spike count updates as you edit.
+  arrow keys turn a focused handle by 1° (Shift: 15°); **Remove all** clears them. **Primary
+  mirror** buttons choose the mirror's shape: **Circle**, **Square**, **Hexagon**, **JWST
+  segments** (18 hexagons) or **Keck segments** (36 hexagons). The struts stay when the mirror
+  changes. **Hubble**, **Roman**, **JWST** and **Keck** buttons load those telescopes' mirror and
+  struts. The expected spike count, and where it comes from, updates as you edit.
 - **Visualizations**, side by side (stacked on narrow screens), both updated on every edit:
   - **The star on the sensor:** the real point-spread function (PSF), computed by FFT from the
     aperture, built up **photon by photon** with real shot noise. It recomputes while you drag,
@@ -42,8 +46,11 @@ pixel.
 
 ## The physics
 
-1. **Pupil.** The aperture is the unit disc, minus the circular secondary obstruction and the
-   vanes. It is rasterised with anti-aliased edges (256 × 256 pixels).
+1. **Pupil.** The aperture is the primary mirror's shape, minus the circular secondary
+   obstruction and the vanes. It is rasterised with anti-aliased edges (256 × 256 pixels). Every
+   mirror is scaled to just fit the unit disc, so D is its circumscribed diameter. Segment gaps
+   (JWST's 7 mm is about a quarter of a pupil pixel) are box-filtered across their width, so each
+   pixel they cross is dimmed by the right amount.
 2. **FFT.** In the Fraunhofer (far-field) approximation the field at the focal plane is the
    Fourier transform of the pupil. The page zero-pads the pupil 2× (so one sensor pixel is
    λ/2D, and the 256-pixel image spans ±64 λ/D) and transforms it with a 2D FFT. The FFT runs
@@ -59,12 +66,20 @@ transform of a long, thin strip is a long, thin strip rotated by 90°: narrow fe
 widely, in the direction across them. So the light a vane diffracts spreads at right angles to
 the vane.
 
+**Mirror edges.** Any straight edge in the pupil diffracts the same way, not only a vane's. A
+round mirror's edge points every way at once, so it spreads its light into rings, not spikes. A
+square mirror's edges run in 2 directions, so on its own it makes 4 spikes; a hexagon's run in 3
+and make 6. A segmented mirror's outline and the gaps between its hexagons share those 3
+directions, which is where JWST's 6 big spikes come from. (NASA's
+[Webb's Diffraction Spikes](https://science.nasa.gov/asset/webb/webbs-diffraction-spikes)
+infographic makes the same comparison of circle, square and hexagon.)
+
 **Why the count is 2 × the number of directions.** The PSF is |F|² of a real pupil, so it is
 point-symmetric: every spike has a twin on the opposite side of the star. A vane at θ therefore
 gives spikes at θ + 90° and θ + 270°. Vanes that are parallel (θ and θ + 180°, as in Hubble's
 cross, or offset copies) give the same pair. Hence:
 
-> expected spikes = 2 × (number of distinct vane directions, modulo 180°)
+> expected spikes = 2 × (number of distinct edge directions, vanes and mirror, modulo 180°)
 
 Two details: directions are grouped so that no group spans more than 0.5° (so adding a vane
 never lowers the count), and a vane only counts if some of it is visible in the pupil. A thin
@@ -72,13 +87,16 @@ vane lying entirely under a wider vane of another direction leaves the pupil, an
 unchanged, and adds no spikes.
 
 Four vanes in a cross make 4 spikes. Three vanes 120° apart make 6, because no two are parallel.
-The Roman-like preset has 6 distinct directions and so makes 12. The 3D view's diffraction angles
+The Roman-like preset has 6 distinct directions and so makes 12. JWST's hexagons give 3
+directions; its two lower struts run parallel to segment edges and add none, and its vertical
+strut adds a fourth, so it makes 8. Keck's six vanes all run parallel to its segment edges, so it
+makes 6. The 3D view's diffraction angles
 are exaggerated (a few degrees, where the real ones are microradians), as its label says.
 
 ### Conventions
 
-- Pupil coordinates: units of the aperture radius R, with x to the right and y up, **as seen from
-  the star looking toward the telescope**. Angles are in degrees, counter-clockwise from +x.
+- Pupil coordinates: units of the aperture radius R (the radius of the circle the mirror just
+  fits in), with x to the right and y up, **as seen from the star looking toward the telescope**. Angles are in degrees, counter-clockwise from +x.
 - Images (pupil mask and PSF) are row-major and row 0 is the top. The optical axis is at the
   centre pixel. With these conventions a vane at θ produces spikes at θ + 90° and θ + 270° in
   the displayed image. This is checked by `tests/single-strut.test.ts`.
@@ -86,7 +104,7 @@ are exaggerated (a few degrees, where the real ones are microradians), as its la
 
 ### Presets
 
-The page offers two presets (`src/config/presets.ts` also defines `tri` and `none`, used by tests).
+The page offers four presets (`src/config/presets.ts` also defines `tri` and `none`, used by tests).
 
 - **hubble:** 4 radial vanes at 0/90/180/270°, obstruction 0.33, giving 4 spikes.
 - **roman:** the Nancy Grace Roman Space Telescope's six tubes, in three V-shaped bipod pairs,
@@ -113,6 +131,38 @@ The page offers two presets (`src/config/presets.ts` also defines `tri` and `non
    Roman's
   per-filter WFI pupil masks are somewhat larger (for example struts 0.035–0.045 D wide on
   F213), which this preset does not model.
+- **jwst:** the James Webb Space Telescope, giving 8 spikes. Geometry from STPSF's analytic JWST
+  pupil (`stpsf/constants.py` in spacetelescope/stpsf: segment and strut vertices from Ball
+  drawing 2220169 Rev B and the OTE Cryogenic Optics ICD):
+  - 18 regular hexagons, 1.32 m flat to flat with 7 mm gaps, in two rings around a missing
+    centre, flat sides top and bottom (the outline's left and right extremes are corners). Scaled
+    so the outermost corners are at R = 1 (3.336 m for these nominal sizes; STPSF's
+    slightly irregular segments give 3.302 m).
+  - Three radial struts: straight up (90°, 0.036 R wide) and at 240° and 300° (each 30° from
+    straight down, 0.037 R wide), parallel to segment edges.
+  - The 0.74 m secondary (0.11 R) hides entirely inside the missing central segment, so the
+    hexagonal hole sets the central obscuration. The bumps on the upper strut (hinge and
+    dampers) are not modelled.
+- **keck:** the W. M. Keck Observatory's telescopes, giving 6 spikes. Geometry follows hcipy's
+  Keck pupil (`make_keck_aperture`, van Kooten et al. 2022): 36 regular hexagons, 1.8 m across
+  the corners with 3 mm gaps, in three rings around a missing centre, flat sides top and bottom;
+  a 2.6 m circular central obscuration (0.237 R); six radial vanes 26 mm wide (0.0047 R) at 0°,
+  60°, … 300°, parallel to the segment edges. Other models put the gap at 7 mm effective or
+  rotate the pupil by 30°; Keck is alt-az, so its pupil turns on the sky anyway.
+
+### Mirror shapes
+
+`src/physics/aperture.ts` defines the mirror shapes. Each fits the unit disc with its farthest
+point at radius 1.
+
+- **circle:** the unit disc (no spikes of its own).
+- **square:** corners at 45°, 135°, …, so the edges are horizontal and vertical and the spikes
+  run along x and y. The comparison follows NASA's Webb infographic.
+- **hexagon:** a single hexagon with corners at 0° and 180° (flat top and bottom, like JWST's
+  segments).
+- **jwst**, **keck:** the segmented mirrors described above.
+
+The 3D view always draws a round primary; its label says so when another shape is chosen.
 
 ## Development
 
@@ -128,12 +178,12 @@ npm run smoke      # after a build: drive dist/ in headless Chromium (Playwright
 ```
 
 `npm run smoke` needs Playwright with Chromium. It checks the spike counts, that the exposure
-passes a million photons, adding, dragging and removing a strut, the Roman preset, and that the
-console stays free of errors, and saves a screenshot (`--out DIR` to choose where).
+passes a million photons, adding, dragging and removing a strut, the Roman, JWST and Keck
+presets, bare square and round mirrors, and that the console stays free of errors, and saves a screenshot (`--out DIR` to choose where).
 
 Source layout: `src/main.ts` (the page: state, wiring, photon exposure), `src/app` (strut
 editor, lifecycle helpers, stylesheet), `src/config` (types, presets, parsing), `src/physics`
-(FFT, pupil, PSF, spike counting, sampler), `src/worker` (PSF worker and client), `src/view2d`
+(FFT, mirror shapes, pupil, PSF, spike counting, sampler), `src/worker` (PSF worker and client), `src/view2d`
 (sensor image), `src/view3d` (three.js scene and ray-traced optics). See `docs/ARCHITECTURE.md`.
 
 ### Deployment
@@ -144,6 +194,9 @@ to `main` deploys `dist/` to GitHub Pages. The build uses a relative base (`base
 repository's **Settings → Pages**, set **Source** to **GitHub Actions**.
 
 ## Later
+
+- **Mirror shape in 3D:** draw square, hexagonal and segmented primaries in the 3D view, which
+  still shows a round one.
 
 - **Aperture-blade mode:** model camera-lens iris blades (polygonal apertures) as well. A
   straight blade edge also produces a spike perpendicular to it, which is why an even number

@@ -170,7 +170,10 @@ body {
 .strut-editor { display: block; width: 100%; height: auto; aspect-ratio: 1; touch-action: none; user-select: none; }
 .strut-editor .track { fill: none; stroke: var(--border); stroke-width: 0.012; stroke-dasharray: 0.03 0.03; }
 .strut-editor .aperture { fill: var(--aperture); }
-.strut-editor .rim { fill: none; stroke: var(--control-border); stroke-width: 0.012; }
+.strut-editor .rim { fill: none; stroke: var(--control-border); stroke-width: 0.012; stroke-linejoin: round; }
+/* Segment gaps are far too thin to see at true scale; a thin line marks each one. */
+.strut-editor .rim.segment { stroke-width: 0.008; }
+.strut-editor .tube { fill: none; stroke: var(--control-border); stroke-width: 0.008; stroke-dasharray: 0.02 0.02; }
 .strut-editor .obstruction { fill: var(--blocked); }
 .strut-editor .vane { stroke: var(--vane); stroke-linecap: butt; }
 .strut-editor .vane-hit { stroke: transparent; stroke-width: 0.12; cursor: grab; }
@@ -257,3 +260,4 @@ body {
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+.site-footer a { color: inherit; }
