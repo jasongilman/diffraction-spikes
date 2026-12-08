@@ -1,0 +1,457 @@
+/**
+ * The diffraction-spikes page: a strut editor on top, and below it the star
+ * as the sensor records it (the real PSF, sampled photon by photon) beside a
+ * 3D model of the telescope. Every edit to the struts updates both views.
+ */
+import type { CameraPreset, PresetId, Strut, TelescopeConfig, ThemeMode } from './config/types';
+import { LIMITS, sanitizeConfig } from './config/parse';
+import { PRESETS } from './config/presets';
+import { distinctDirections } from './physics/spikes';
+import { SensorView } from './view2d/sensor';
+import { TelescopeScene } from './view3d/scene';
+import { PsfClient, SupersededError } from './worker/client';
+import { StrutEditor, angleForRim, rimPoint } from './app/strutEditor';
+import { mediaMatches, watchMedia, watchSize, watchVisibility } from './app/lifecycle';
+
+// ---------------------------------------------------------------- constants
+
+/**
+ * PSF sampling: 256 px pupil, ×2 zero padding (0.5 λ/D per pixel) and a
+ * 256 px crop (±64 λ/D): wide enough to show the spikes of thin struts, and
+ * big pixels collect enough photons for them to rise above the noise quickly.
+ */
+const PSF_OPTIONS = { pupilSize: 256, pad: 2, cropSize: 256 };
+
+// Exposure: photons arrive at a rate that grows with the exposure itself
+// (×10 per second, capped), so the count climbs from ~1e3 to ~1e6 in 3 s.
+const START_PHOTONS = 1_000;
+const RAMP_PER_SECOND = Math.LN10;
+const MAX_PHOTON_RATE = 4_000_000;
+/** A new PSF replacing an exposure starts again this deep at most. */
+const MAX_REEXPOSE = 200_000;
+/** Exposure shown when a new PSF arrives while paused. */
+const STATIC_EXPOSURE = 2_000_000;
+/** Time budget for photon sampling per animation frame (ms). */
+const FRAME_BUDGET_MS = 6;
+const MAX_FRAME_DT = 0.1;
+const MAX_PHOTONS = 2e9;
+
+const DEFAULT_STRUT_WIDTH = 0.02;
+const HIGHLIGHT_COLOR: Record<ThemeMode, string> = { dark: '#ff5c9d', light: '#e0307a' };
+
+const CAMERA_EXPLANATIONS: Record<CameraPreset, string> = {
+  default:
+    'Overview: starlight passes the struts, reflects off the concave primary and the convex secondary, and focuses on the sensor.',
+  along: 'Along the selected strut: its diffracted light fans out sideways, perpendicular to the strut.',
+  across: "Across the selected strut: its diffracted light stays in a thin sheet; it doesn't spread along the strut's length.",
+};
+
+const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
+const DARK_SCHEME = '(prefers-color-scheme: dark)';
+const THEME_KEY = 'st-theme';
+
+// ---------------------------------------------------------------- helpers
+
+function $<T extends HTMLElement = HTMLElement>(id: string): T {
+  const e = document.getElementById(id);
+  if (!e) throw new Error(`missing #${id}`);
+  return e as T;
+}
+
+const configKey = (c: TelescopeConfig) => JSON.stringify(c);
+
+function presetConfig(id: PresetId): TelescopeConfig {
+  const c = PRESETS[id].config;
+  return { obstruction: c.obstruction, struts: c.struts.map((s) => ({ ...s })) };
+}
+
+/** 1234567 → "1.2 M". */
+function compact(n: number): string {
+  if (n >= 1e9) return `${(n / 1e9).toFixed(1)} G`;
+  if (n >= 1e6) return `${(n / 1e6).toFixed(1)} M`;
+  if (n >= 1e3) return `${(n / 1e3).toFixed(n >= 1e4 ? 0 : 1)} k`;
+  return String(Math.round(n));
+}
+
+const fmtAngle = (a: number) => `${Math.round(a * 10) / 10}°`;
+
+/** Rim angle in the middle of the widest gap between the struts' rim ends. */
+function freeRimAngle(struts: Strut[]): number {
+  if (struts.length === 0) return 90;
+  const angles = struts.map((s) => rimPoint(s).angle).sort((a, b) => a - b);
+  let best = 0;
+  let at = angles[0] + 180;
+  angles.forEach((a, i) => {
+    const next = i + 1 < angles.length ? angles[i + 1] : angles[0] + 360;
+    if (next - a > best) {
+      best = next - a;
+      at = a + best / 2;
+    }
+  });
+  return at;
+}
+
+// ---------------------------------------------------------------- state
+
+const startPreset: PresetId = 'hubble';
+let cfg: TelescopeConfig = presetConfig(startPreset);
+let selected = 0;
+/** The preset the struts still match, or null once edited. */
+let activePreset: PresetId | null = startPreset;
+let camera: CameraPreset = 'default';
+let userPaused = mediaMatches(REDUCED_MOTION);
+let visible = true;
+
+// ---------------------------------------------------------------- parts
+
+const editor = new StrutEditor({
+  onMove: (i, angle) => {
+    const struts = cfg.struts.map((s, j) => (j === i ? { ...s, angle } : s));
+    setConfig({ ...cfg, struts }, null);
+  },
+  onSelect: (i) => select(i),
+  onRemove: (i) => removeStrut(i),
+});
+$('editor-host').append(editor.element);
+
+const sensorCanvas = $<HTMLCanvasElement>('sensor');
+const sensor = new SensorView(sensorCanvas);
+const client = new PsfClient();
+const sceneHost = $('scene-host');
+const scene = new TelescopeScene(sceneHost, { theme: resolvedTheme(), reducedMotion: mediaMatches(REDUCED_MOTION) });
+scene.onUnsupported = () => set3dAvailable(false);
+
+const strutList = $<HTMLUListElement>('strut-list');
+const addBtn = $<HTMLButtonElement>('add-strut');
+const removeBtn = $<HTMLButtonElement>('remove-strut');
+const playBtn = $<HTMLButtonElement>('play-toggle');
+
+// ---------------------------------------------------------------- geometry
+
+function setConfig(next: TelescopeConfig, preset: PresetId | null): void {
+  cfg = sanitizeConfig(next);
+  activePreset = preset;
+  if (selected >= cfg.struts.length) selected = cfg.struts.length - 1;
+  if (selected < 0 && cfg.struts.length > 0) selected = 0;
+  renderControls();
+  scheduleScene();
+  updateHighlightMarks();
+  requestPsf();
+}
+
+function select(i: number): void {
+  if (i === selected) return;
+  selected = i;
+  renderControls();
+  scheduleScene();
+  updateHighlightMarks();
+}
+
+function addStrut(): void {
+  if (cfg.struts.length >= LIMITS.maxStruts) return;
+  const width = cfg.struts[0]?.width ?? DEFAULT_STRUT_WIDTH;
+  const strut: Strut = { angle: 0, width, offset: 0 };
+  strut.angle = Math.round(angleForRim(strut, freeRimAngle(cfg.struts)));
+  selected = cfg.struts.length;
+  setConfig({ ...cfg, struts: [...cfg.struts, strut] }, null);
+  editor.focusHandle(selected);
+}
+
+function removeStrut(i: number): void {
+  if (i < 0 || i >= cfg.struts.length) return;
+  const hadFocus = document.activeElement?.closest('.strut-editor') != null;
+  if (selected >= i && selected > 0) selected--;
+  setConfig({ ...cfg, struts: cfg.struts.filter((_, j) => j !== i) }, null);
+  if (hadFocus) {
+    if (cfg.struts.length > 0) editor.focusHandle(selected);
+    else addBtn.focus();
+  }
+}
+
+function renderControls(): void {
+  editor.render(cfg.struts, cfg.obstruction, selected);
+
+  const k = distinctDirections(cfg).length;
+  $('spike-count').textContent = String(2 * k);
+  $('spike-explain').textContent =
+    k === 0 ? '(no struts, so only rings)' : `= 2 × ${k} distinct strut direction${k === 1 ? '' : 's'}`;
+  sensorCanvas.setAttribute('aria-label', `Simulated sensor image of a star showing ${2 * k} diffraction spikes.`);
+
+  for (const b of document.querySelectorAll<HTMLButtonElement>('[data-preset]')) {
+    b.setAttribute('aria-pressed', String(b.dataset.preset === activePreset));
+  }
+  $('preset-note').textContent = activePreset ? PRESETS[activePreset].description : 'Custom struts.';
+
+  const n = cfg.struts.length;
+  $('strut-tally').textContent = `${n} of ${LIMITS.maxStruts}`;
+  addBtn.disabled = n >= LIMITS.maxStruts;
+  removeBtn.disabled = selected < 0;
+
+  // Rebuild the chip list only when its length changes, so focus is kept.
+  if (strutList.children.length !== n) {
+    strutList.replaceChildren(
+      ...cfg.struts.map((_, i) => {
+        const li = document.createElement('li');
+        const pick = document.createElement('button');
+        pick.type = 'button';
+        pick.className = 'chip';
+        pick.addEventListener('click', () => select(i));
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'chip-remove';
+        del.textContent = '×';
+        del.setAttribute('aria-label', `Remove strut ${i + 1}`);
+        del.addEventListener('click', () => removeStrut(i));
+        li.append(pick, del);
+        return li;
+      }),
+    );
+  }
+  cfg.struts.forEach((s, i) => {
+    const li = strutList.children[i] as HTMLLIElement;
+    const pick = li.firstElementChild as HTMLButtonElement;
+    pick.textContent = `${i + 1} · ${fmtAngle(s.angle)}`;
+    pick.setAttribute('aria-pressed', String(i === selected));
+    pick.setAttribute('aria-label', `Select strut ${i + 1}, at ${fmtAngle(s.angle)}`);
+    li.classList.toggle('selected', i === selected);
+  });
+}
+
+// ---------------------------------------------------------------- 3D view
+
+let scenePending = 0;
+/** Coalesce scene rebuilds to one per animation frame (drags fire many moves per frame). */
+function scheduleScene(): void {
+  if (scenePending) return;
+  scenePending = requestAnimationFrame(() => {
+    scenePending = 0;
+    scene.setConfig(cfg);
+    scene.setHighlightedStrut(selected);
+  });
+}
+
+let scene3dAvailable = scene.supported;
+function set3dAvailable(available: boolean): void {
+  scene3dAvailable = available;
+  $('scene-hint').textContent = available
+    ? 'Inside the telescope. Drag to orbit, scroll or pinch to zoom.'
+    : 'Inside the telescope (3D view unavailable: WebGL is not supported here).';
+  $('camera-explain').hidden = !available;
+  $('scene-label').hidden = !available;
+  $('camera-toolbar').hidden = !available;
+  updateHighlightMarks();
+}
+
+function setCamera(p: CameraPreset): void {
+  camera = p;
+  for (const b of document.querySelectorAll<HTMLButtonElement>('[data-camera]')) {
+    b.setAttribute('aria-pressed', String(b.dataset.camera === p));
+  }
+  $('camera-explain').textContent = CAMERA_EXPLANATIONS[p];
+  scene.setCameraPreset(p);
+}
+
+// ---------------------------------------------------------------- PSF
+
+let psfKey = '';
+let psfInFlight = false;
+
+/**
+ * Compute the PSF for the current struts. While one is computing, further
+ * requests wait for it, then compute once for the latest struts, so a drag
+ * updates the image as fast as the worker can keep up.
+ */
+function requestPsf(): void {
+  if (psfInFlight || psfKey === configKey(cfg)) return;
+  psfInFlight = true;
+  const config = cfg;
+  const key = configKey(config);
+  $('psf-status').textContent = 'Computing…';
+  client.compute(config, PSF_OPTIONS).then(
+    (psf) => {
+      psfInFlight = false;
+      const previous = sensor.photonCount;
+      sensor.setPsf(psf);
+      psfKey = key;
+      photonCarry = 0;
+      if (userPaused) sensor.addPhotons(previous > 0 ? Math.min(previous, STATIC_EXPOSURE) : STATIC_EXPOSURE);
+      else addPhotonsTimed(previous > 0 ? Math.min(previous, MAX_REEXPOSE) : START_PHOTONS);
+      renderSensor();
+      showError('');
+      if (psfKey !== configKey(cfg)) requestPsf();
+      else $('psf-status').textContent = '';
+    },
+    (err: unknown) => {
+      psfInFlight = false;
+      if (err instanceof SupersededError) return;
+      $('psf-status').textContent = '';
+      showError(`Could not compute the sensor image: ${(err as Error)?.message ?? err}`);
+    },
+  );
+}
+
+function showError(text: string): void {
+  const e = $('error');
+  e.textContent = text;
+  e.hidden = !text;
+}
+
+// ---------------------------------------------------------------- exposure
+
+let photonCarry = 0;
+let currentRate = 0;
+let nsPerPhoton = 20;
+let lastFrame = 0;
+let raf = 0;
+
+const active = () => visible && !userPaused;
+
+function addPhotonsTimed(n: number): void {
+  if (!(n > 0)) return;
+  const t0 = performance.now();
+  sensor.addPhotons(n);
+  const ms = performance.now() - t0;
+  if (n >= 20_000 && ms > 0) nsPerPhoton = 0.7 * nsPerPhoton + 0.3 * ((ms * 1e6) / n);
+}
+
+function frame(now: number): void {
+  raf = 0;
+  if (!active()) return;
+  const dt = lastFrame ? Math.min((now - lastFrame) / 1000, MAX_FRAME_DT) : 1 / 60;
+  lastFrame = now;
+  if (sensor.hasPsf) {
+    const N = sensor.photonCount;
+    const rate = N >= MAX_PHOTONS ? 0 : Math.min(MAX_PHOTON_RATE, Math.max(START_PHOTONS, N * RAMP_PER_SECOND));
+    const want = rate * dt + photonCarry;
+    let n = Math.floor(want);
+    const budget = Math.floor((FRAME_BUDGET_MS * 1e6) / nsPerPhoton);
+    if (n > budget) {
+      n = budget;
+      photonCarry = 0;
+    } else {
+      photonCarry = want - n;
+    }
+    n = Math.min(n, MAX_PHOTONS - N);
+    currentRate = dt > 0 ? n / dt : 0;
+    if (n > 0) {
+      addPhotonsTimed(n);
+      renderSensor();
+    }
+  }
+  raf = requestAnimationFrame(frame);
+}
+
+function updateRunning(): void {
+  playBtn.textContent = userPaused ? 'Play' : 'Pause';
+  playBtn.setAttribute('aria-pressed', String(userPaused));
+  if (active()) {
+    scene.start();
+    if (!raf) {
+      lastFrame = 0;
+      raf = requestAnimationFrame(frame);
+    }
+  } else {
+    scene.stop();
+    if (raf) cancelAnimationFrame(raf);
+    raf = 0;
+    currentRate = 0;
+    renderCounter();
+  }
+}
+
+function renderSensor(): void {
+  sensor.render();
+  renderCounter();
+}
+
+function renderCounter(): void {
+  const n = sensor.photonCount;
+  const rate = active() && currentRate > 0 ? ` · +${compact(currentRate)}/s` : '';
+  $('photon-counter').textContent = `Exposure: ${n.toLocaleString('en-US')} photon${n === 1 ? '' : 's'}${rate}`;
+}
+
+function resetPhotons(): void {
+  photonCarry = 0;
+  sensor.reset();
+  if (!userPaused) addPhotonsTimed(START_PHOTONS);
+  renderSensor();
+}
+
+// ---------------------------------------------------------------- linking & theme
+
+/** Tick the selected strut's spike direction at the edge of the sensor image. */
+function updateHighlightMarks(): void {
+  const strut = selected >= 0 ? cfg.struts[selected] : undefined;
+  sensor.markerAngles = strut ? [strut.angle + 90, strut.angle + 270] : [];
+  sensor.markerColor = HIGHLIGHT_COLOR[resolvedTheme()];
+  $('sensor-legend').textContent = strut
+    ? ` Pink ticks at the edge: the spike of strut ${selected + 1}${scene3dAvailable ? ', whose diffracted light is pink in the 3D view' : ''}.`
+    : '';
+  renderSensor();
+}
+
+type ThemeChoice = 'auto' | 'light' | 'dark';
+
+function themeChoice(): ThemeChoice {
+  const t = document.documentElement.dataset.theme;
+  return t === 'light' || t === 'dark' ? t : 'auto';
+}
+
+function resolvedTheme(): ThemeMode {
+  const t = themeChoice();
+  if (t !== 'auto') return t;
+  return mediaMatches(DARK_SCHEME) ? 'dark' : 'light';
+}
+
+function applyTheme(choice: ThemeChoice): void {
+  const root = document.documentElement;
+  if (choice === 'auto') delete root.dataset.theme;
+  else root.dataset.theme = choice;
+  for (const b of document.querySelectorAll<HTMLButtonElement>('[data-theme-choice]')) {
+    b.setAttribute('aria-pressed', String(b.dataset.themeChoice === choice));
+  }
+  try {
+    if (choice === 'auto') localStorage.removeItem(THEME_KEY);
+    else localStorage.setItem(THEME_KEY, choice);
+  } catch {
+    /* storage may be unavailable */
+  }
+  scene.setTheme(resolvedTheme());
+  updateHighlightMarks();
+}
+
+// ---------------------------------------------------------------- wiring
+
+for (const b of document.querySelectorAll<HTMLButtonElement>('[data-preset]')) {
+  b.addEventListener('click', () => {
+    const id = b.dataset.preset as PresetId;
+    selected = 0;
+    setConfig(presetConfig(id), id);
+  });
+}
+addBtn.addEventListener('click', addStrut);
+removeBtn.addEventListener('click', () => removeStrut(selected));
+playBtn.addEventListener('click', () => {
+  userPaused = !userPaused;
+  updateRunning();
+});
+$('reset-photons').addEventListener('click', resetPhotons);
+for (const b of document.querySelectorAll<HTMLButtonElement>('[data-camera]')) {
+  b.addEventListener('click', () => setCamera(b.dataset.camera as CameraPreset));
+}
+for (const b of document.querySelectorAll<HTMLButtonElement>('[data-theme-choice]')) {
+  b.addEventListener('click', () => applyTheme(b.dataset.themeChoice as ThemeChoice));
+}
+
+watchSize(sceneHost, (w, h) => scene.resize(w, h));
+watchVisibility(document.querySelector('.views')!, (v) => {
+  visible = v;
+  updateRunning();
+});
+watchMedia(DARK_SCHEME, () => applyTheme(themeChoice()));
+
+set3dAvailable(scene.supported);
+setCamera(camera);
+applyTheme(themeChoice());
+setConfig(cfg, activePreset);
+updateRunning();

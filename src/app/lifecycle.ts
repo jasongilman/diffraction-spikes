@@ -1,7 +1,7 @@
 /**
- * Small lifecycle helpers for the element: visibility tracking (on-screen and
+ * Small lifecycle helpers for the page: visibility tracking (on-screen and
  * tab visibility), a debouncer and a media-query watcher. Each returns a
- * disposer so the element can tear everything down in disconnectedCallback.
+ * disposer so callers can tear everything down.
  */
 
 export type Disposer = () => void;

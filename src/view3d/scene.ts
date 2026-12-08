@@ -432,7 +432,7 @@ export class TelescopeScene {
     div.textContent = 'The 3D telescope view needs WebGL, which is not available here.';
     this.host.appendChild(div);
     this.fallback = div;
-    console.warn('spike-telescope: WebGL unavailable', err);
+    console.warn('diffraction-spikes: WebGL unavailable', err);
   }
 
   private buildStatic(): void {

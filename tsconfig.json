@@ -10,8 +10,7 @@
     "noFallthroughCasesInSwitch": true,
     "isolatedModules": true,
     "skipLibCheck": true,
-    "types": ["vite/client"],
-    "outDir": "dist/types"
+    "types": ["vite/client"]
   },
-  "include": ["src", "tests", "demo", "vite.config.ts", "vite.demo.config.ts"]
+  "include": ["src", "tests", "vite.config.ts"]
 }
