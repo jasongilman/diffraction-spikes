@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Diffraction spikes: why stars look like stars</title>
+  <meta name="description" content="An interactive explainer of how a telescope's spider vanes produce diffraction spikes." />
+  <link rel="stylesheet" href="/demo/demo.css" />
+  <script>
+    // Apply the saved page theme before first paint.
+    try {
+      const t = localStorage.getItem('st-demo-theme');
+      if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+    } catch {}
+  </script>
+  <script type="module" src="/src/index.ts"></script>
+  <script type="module" src="/demo/demo.ts"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap header-row">
+      <p class="brand">&lt;spike-telescope&gt;</p>
+      <div class="theme-switch" role="group" aria-label="Page theme">
+        <button type="button" data-theme-choice="auto" aria-pressed="true">Auto</button>
+        <button type="button" data-theme-choice="light" aria-pressed="false">Light</button>
+        <button type="button" data-theme-choice="dark" aria-pressed="false">Dark</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="intro">
+      <h1>Where do diffraction spikes come from?</h1>
+      <p>
+        Photos of bright stars taken through reflecting telescopes show sharp rays sticking out of
+        each star. They are not in the sky; they are made inside the telescope. Most reflectors hold
+        a small secondary mirror in front of the main mirror on thin <em>spider vanes</em>. The vanes
+        block a little of the incoming light, and the straight edges they leave in the aperture
+        <em>diffract</em> it.
+      </p>
+      <p>
+        A straight edge spreads light only at right angles to itself, so each vane draws a line of
+        light <strong>perpendicular</strong> to it, on both sides of the star. Parallel vanes share a
+        line. That is why Hubble's four-vane cross makes 4 spikes, three vanes make 6, and the
+        count is always <strong>2 × the number of distinct vane directions</strong>.
+      </p>
+      <p>
+        The sensor image below is not a drawing: it is the squared magnitude of the Fourier transform
+        of the aperture, which is the probability map of where each photon lands. Watch the spikes
+        build up one photon at a time, then change the vanes.
+      </p>
+      <p>
+        Why only bright stars? The spikes hold a tiny share of the light, spread along long lines.
+        A faint star's few photons leave them buried in the noise; a bright star delivers so many
+        that the faint spike wings rise above it, while the core saturates. The simulated exposure
+        speeds up as it runs, so millions of photons arrive within a few seconds.
+      </p>
+    </section>
+
+    <section aria-labelledby="main-demo-title">
+      <h2 id="main-demo-title" class="vh">Interactive telescope</h2>
+      <spike-telescope id="main-demo" preset="hubble"></spike-telescope>
+    </section>
+
+    <section class="gallery-section" aria-labelledby="gallery-title">
+      <h2 id="gallery-title">Three telescopes, three spike patterns</h2>
+      <div class="gallery">
+        <article class="card">
+          <h3>Four vanes: 4 spikes</h3>
+          <p>Hubble-style cross. Opposite vanes are parallel, so two directions give four spikes.</p>
+          <spike-telescope preset="hubble" controls="false"></spike-telescope>
+        </article>
+        <article class="card">
+          <h3>Three vanes: 6 spikes</h3>
+          <p>No two vanes are parallel, and each one spikes both ways, so three vanes give six.</p>
+          <spike-telescope preset="tri" controls="false"></spike-telescope>
+        </article>
+        <article class="card">
+          <h3>Roman's bipods: 12 spikes</h3>
+          <p>Six offset tubes in three V-shaped pairs, measured from Roman's published pupil. Six distinct directions make 12 spikes.</p>
+          <spike-telescope preset="roman" controls="false"></spike-telescope>
+        </article>
+      </div>
+    </section>
+
+    <section class="embed" aria-labelledby="embed-title">
+      <h2 id="embed-title">Embed it</h2>
+      <p>One self-contained ES module, no network requests. Load it once, then use the tag anywhere.</p>
+      <div class="snippet">
+        <div class="snippet-head"><span>Basic</span><button type="button" class="copy">Copy</button></div>
+        <pre><code>&lt;script type="module" src="spike-telescope.js"&gt;&lt;/script&gt;
+&lt;spike-telescope preset="hubble"&gt;&lt;/spike-telescope&gt;</code></pre>
+      </div>
+      <div class="snippet">
+        <div class="snippet-head"><span>Custom vanes (JSON)</span><button type="button" class="copy">Copy</button></div>
+        <pre><code>&lt;spike-telescope
+  obstruction="0.3"
+  struts='[{"angle": 30, "width": 0.02}, {"angle": 150}, {"angle": 270, "offset": 0.1}]'&gt;
+&lt;/spike-telescope&gt;</code></pre>
+      </div>
+      <div class="snippet">
+        <div class="snippet-head"><span>Vane pairs, sensor only, dark</span><button type="button" class="copy">Copy</button></div>
+        <pre><code>&lt;spike-telescope pairs="4" splay="12" pair-separation="0.15"
+  views="sensor" controls="false" theme="dark"&gt;&lt;/spike-telescope&gt;</code></pre>
+      </div>
+      <div class="snippet">
+        <div class="snippet-head"><span>JavaScript API</span><button type="button" class="copy">Copy</button></div>
+        <pre><code>const el = document.querySelector('spike-telescope');
+el.addEventListener('config-change', (e) =&gt; console.log(e.detail.expectedSpikes));
+el.config = { obstruction: 0.25, struts: [{ angle: 0, width: 0.02, offset: 0 }] };
+el.pause(); el.reset(); el.play();</code></pre>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap site-footer">
+    <p>Pupil coordinates: x right, y up, as seen from the star. Diffraction angles in the 3D view are exaggerated.</p>
+  </footer>
+</body>
+</html>

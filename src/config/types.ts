@@ -55,6 +55,9 @@ export interface PairsSpec {
    * Separation of the two vanes where they leave the centre, in units of the
    * aperture radius. Vane at spoke+splay/2 gets offset +separation/2, vane at
    * spoke-splay/2 gets offset -separation/2, so each pair opens into a V.
+   * Negative values make the two lines cross out along the spoke at radius
+   * |separation|/2 / sin(splay/2): a V whose point sits behind the secondary,
+   * like Roman's bipods.
    */
   separation: number;
   /** Angle of the first spoke, degrees. Spokes are evenly spaced 360/pairs apart. */

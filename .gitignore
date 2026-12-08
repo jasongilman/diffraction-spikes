@@ -4,3 +4,4 @@ dist-demo/
 test-results/
 *.log
 .DS_Store
+*.bundle
