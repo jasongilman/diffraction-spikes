@@ -299,12 +299,18 @@ Primary (concave), Sensor) are positioned each frame from projected world points
 ### `index.html` + `src/main.ts`
 One static page: preamble, controls card (aperture diagram, spike-count badge, Hubble/Roman/
 JWST/Keck preset buttons, primary-mirror shape buttons, strut chip list with × remove, Add strut
-/ Remove selected / Remove all), then the views: the
+/ Remove selected / Remove all, a log-scale width slider for the selected strut with Apply to
+all), then the views: the
 sensor (SensorView canvas, Pause/Reset photons) beside the 3D scene (TelescopeScene, camera
 buttons). `main.ts` owns the state (`cfg: TelescopeConfig`, `selected` strut index, the preset
 the config still matches) and is the only module that touches the page DOM. Changing the mirror
 keeps the struts; the preset button stays lit only if mirror and struts still match a preset.
 The 3D scene ignores `cfg.aperture` and draws a round primary; its label says so.
+- Strut width (`app/widthScale.ts`): the slider has 200 log steps over LIMITS.width (about 2.3%
+  each) and widths are rounded to 3 significant figures, so every step changes the width. It sets
+  the selected strut's width; with no struts it sets the width the next added strut gets
+  (`lastStrutWidth`, which otherwise follows the selected strut). Changing a width keeps a preset
+  lit only if the config still matches it.
 - Every edit goes through `setConfig` (sanitised): re-renders the controls, schedules a 3D
   update (coalesced to one `scene.setConfig` + `setHighlightedStrut` per animation frame),
   updates the sensor's pink edge ticks for the selected strut, and requests a PSF.
@@ -332,8 +338,8 @@ export class StrutEditor {
 ```
 SVG of the aperture (seen from the star, y up) with the mirror (a disc, or one polygon per
 segment inside a dashed tube circle; segment gaps drawn as thin lines), the obstruction, the
-vanes (which run out to the tube, the unit circle; drawn at least
-0.03 R wide) and one numbered handle per vane on a track just outside the rim. Dragging a handle
+vanes (which run out to the tube, the unit circle; drawn true to width but at least
+0.012 R wide, with a 0.12 R invisible hit line) and one numbered handle per vane on a track just outside the rim. Dragging a handle
 or vane (pointer captured on the SVG) moves the vane so its rim end follows the pointer, in 0.5°
 steps; offset vanes (Roman) keep their offset. Handles are `role="slider"`: arrows turn by 1°
 (Shift 15°), Delete/Backspace removes. The editor only reports intents.

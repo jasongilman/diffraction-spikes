@@ -17,8 +17,12 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 /** Radius (× aperture radius) of the track the handles move on. */
 const HANDLE_TRACK = 1.13;
 const HANDLE_RADIUS = 0.085;
-/** Vanes are drawn at least this wide so the thin ones can be seen and grabbed. */
-const MIN_DRAWN_WIDTH = 0.03;
+/**
+ * Vanes are drawn at least this wide so the thin ones can be seen (the
+ * invisible hit line, 0.12 wide, is what is grabbed). Above it, the drawn
+ * width is true to scale, so the width slider shows in the diagram.
+ */
+const MIN_DRAWN_WIDTH = 0.012;
 
 export interface StrutEditorCallbacks {
   /** Vane `index` should now point at `angle` (degrees). */

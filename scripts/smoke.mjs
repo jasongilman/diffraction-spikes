@@ -7,8 +7,8 @@
 // and checks: no console or page errors, the spike count for Hubble (4), the
 // exposure passes a million photons, adding a strut and dragging it changes
 // its angle and the count, the Roman preset gives 12, removing a strut works,
-// JWST gives 8 (6 without struts), a bare square mirror 4, a bare circle 0 and
-// Keck 6.
+// JWST gives 8 (6 without struts), the strut-width slider and Apply to all
+// work, a bare square mirror 4, a bare circle 0 and Keck 6.
 // Saves a screenshot to --out (default: $TMPDIR/diffraction-spikes-smoke).
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -94,6 +94,21 @@ try {
   const addedWidth = await page.locator('.strut-list .chip').first().getAttribute('title');
   check(addedWidth === presetWidth, `a strut added after Remove all keeps the preset's width (${presetWidth} → ${addedWidth})`);
   check((await count()) === '8', 'that strut (vertical) brings back the horizontal pair (8 spikes)');
+  check(/next strut/.test(await page.textContent('#strut-width-label')) === false, 'width slider labels the selected strut');
+  await page.click('[data-preset=jwst]');
+  await page.locator('#strut-width').fill('200');
+  const chips = page.locator('.strut-list .chip');
+  check((await chips.first().getAttribute('title')) === '0.2 R wide', 'width slider sets the selected strut to 0.2 R');
+  check((await chips.nth(1).getAttribute('title')) === '0.037 R wide', 'width slider leaves the other struts alone');
+  check((await page.getAttribute('[data-preset=jwst]', 'aria-pressed')) === 'false', 'changing a width leaves the preset');
+  await page.click('#width-all');
+  check((await chips.nth(2).getAttribute('title')) === '0.2 R wide', 'Apply to all sets every strut');
+  await page.focus('#strut-width');
+  await page.keyboard.press('ArrowLeft');
+  const stepped = await chips.first().getAttribute('title');
+  check(stepped !== '0.2 R wide' && /R wide/.test(stepped), `an arrow key steps the width (0.2 R → ${stepped})`);
+  await page.click('[data-preset=jwst]');
+  check((await page.getAttribute('[data-preset=jwst]', 'aria-pressed')) === 'true', 'the preset restores its widths');
   await page.click('#clear-struts');
   await page.click('[data-aperture=square]');
   check((await count()) === '4', 'a bare square mirror shows 4 spikes');

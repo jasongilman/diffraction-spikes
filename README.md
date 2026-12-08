@@ -9,9 +9,11 @@ A single web page that explains **how diffraction spikes form** in reflecting te
 - **Controls:** a diagram of the telescope's aperture as the star sees it. Click **Add strut**,
   then drag its numbered handle (or the strut itself) around the circle to place it. Remove a
   strut with its × in the strut list, **Remove selected**, or Delete on a focused handle; the
-  arrow keys turn a focused handle by 1° (Shift: 15°); **Remove all** clears them. A new strut
-  takes the width of the current struts, or of the last ones if they were all removed (hover a
-  strut in the list to see its width): a thinner strut makes a longer, fainter spike. **Primary
+  arrow keys turn a focused handle by 1° (Shift: 15°); **Remove all** clears them. The
+  **Width** slider sets the selected strut's width, from 0.002 R to 0.2 R on a log scale, and
+  **Apply to all** gives every strut that width. A thinner strut makes a longer, fainter spike.
+  A new strut takes the selected strut's width; with no struts, the slider sets the width of the
+  next one. **Primary
   mirror** buttons choose the mirror's shape: **Circle**, **Square**, **Hexagon**, **JWST
   segments** (18 hexagons) or **Keck segments** (36 hexagons). The struts stay when the mirror
   changes. **Hubble**, **Roman**, **JWST** and **Keck** buttons load those telescopes' mirror and

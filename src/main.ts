@@ -13,6 +13,7 @@ import { TelescopeScene } from './view3d/scene';
 import { PsfClient, SupersededError } from './worker/client';
 import { StrutEditor, angleForRim, rimPoint } from './app/strutEditor';
 import { mediaMatches, watchMedia, watchSize, watchVisibility } from './app/lifecycle';
+import { formatWidth, sliderToWidth, widthToSlider } from './app/widthScale';
 
 // ---------------------------------------------------------------- constants
 
@@ -97,8 +98,6 @@ function compact(n: number): string {
 }
 
 const fmtAngle = (a: number) => `${Math.round(a * 10) / 10}°`;
-/** Strut width in units of the mirror radius, e.g. "0.036 R". */
-const fmtWidth = (w: number) => `${Number(w.toPrecision(2))} R`;
 
 /** Rim angle in the middle of the widest gap between the struts' rim ends. */
 function freeRimAngle(struts: Strut[]): number {
@@ -123,7 +122,10 @@ let cfg: TelescopeConfig = presetConfig(startPreset);
 let selected = 0;
 /** The preset the struts still match, or null once edited. */
 let activePreset: PresetId | null = startPreset;
-/** Width of the first strut the last time there was one; Add strut reuses it. */
+/**
+ * Width of the selected strut the last time there was one. Add strut uses it,
+ * and with no struts the width slider sets it.
+ */
 let lastStrutWidth = DEFAULT_STRUT_WIDTH;
 let camera: CameraPreset = 'default';
 let userPaused = mediaMatches(REDUCED_MOTION);
@@ -152,26 +154,35 @@ const strutList = $<HTMLUListElement>('strut-list');
 const addBtn = $<HTMLButtonElement>('add-strut');
 const removeBtn = $<HTMLButtonElement>('remove-strut');
 const clearBtn = $<HTMLButtonElement>('clear-struts');
+const widthInput = $<HTMLInputElement>('strut-width');
+const widthAllBtn = $<HTMLButtonElement>('width-all');
 const playBtn = $<HTMLButtonElement>('play-toggle');
 
 // ---------------------------------------------------------------- geometry
 
 function setConfig(next: TelescopeConfig, preset: PresetId | null): void {
   cfg = sanitizeConfig(next);
-  if (cfg.struts.length > 0) lastStrutWidth = cfg.struts[0].width;
   if (preset && configKey(cfg) !== configKey(presetConfig(preset))) preset = null;
   activePreset = preset;
   if (selected >= cfg.struts.length) selected = cfg.struts.length - 1;
   if (selected < 0 && cfg.struts.length > 0) selected = 0;
+  rememberWidth();
   renderControls();
   scheduleScene();
   updateHighlightMarks();
   requestPsf();
 }
 
+/** Keep lastStrutWidth in step with the selected strut. */
+function rememberWidth(): void {
+  const s = cfg.struts[selected];
+  if (s) lastStrutWidth = s.width;
+}
+
 function select(i: number): void {
   if (i === selected) return;
   selected = i;
+  rememberWidth();
   renderControls();
   scheduleScene();
   updateHighlightMarks();
@@ -184,14 +195,32 @@ function setAperture(id: ApertureId): void {
 
 function addStrut(): void {
   if (cfg.struts.length >= LIMITS.maxStruts) return;
-  // Match the telescope's struts, even after they have all been removed: a
-  // thinner strut would make a longer, fainter spike than the ones it replaces.
-  const width = cfg.struts[0]?.width ?? lastStrutWidth;
+  // Match the selected strut, or the last one after they have all been
+  // removed: the width slider shows this value before the strut is added.
+  const width = lastStrutWidth;
   const strut: Strut = { angle: 0, width, offset: 0 };
   strut.angle = Math.round(angleForRim(strut, freeRimAngle(cfg.struts)));
   selected = cfg.struts.length;
   setConfig({ ...cfg, struts: [...cfg.struts, strut] }, null);
   editor.focusHandle(selected);
+}
+
+/** Width slider moved: set the selected strut's width, or the next strut's if there are none. */
+function setWidth(width: number): void {
+  lastStrutWidth = width;
+  if (selected < 0 || !cfg.struts[selected]) {
+    renderControls();
+    return;
+  }
+  const struts = cfg.struts.map((s, j) => (j === selected ? { ...s, width } : s));
+  const next = { ...cfg, struts };
+  setConfig(next, matchingPreset(next));
+}
+
+function applyWidthToAll(): void {
+  const struts = cfg.struts.map((s) => ({ ...s, width: lastStrutWidth }));
+  const next = { ...cfg, struts };
+  setConfig(next, matchingPreset(next));
 }
 
 function removeStrut(i: number): void {
@@ -233,6 +262,15 @@ function renderControls(): void {
   removeBtn.disabled = selected < 0;
   clearBtn.disabled = n === 0;
 
+  // Width slider: the selected strut's width, or the next strut's when there are none.
+  const width = cfg.struts[selected]?.width ?? lastStrutWidth;
+  const pos = String(widthToSlider(width));
+  if (widthInput.value !== pos) widthInput.value = pos;
+  $('strut-width-label').textContent = n > 0 ? `Width of strut ${selected + 1}` : 'Width of the next strut';
+  $('strut-width-value').textContent = formatWidth(width);
+  widthInput.setAttribute('aria-valuetext', formatWidth(width).replace(' R', ' of the mirror radius'));
+  widthAllBtn.disabled = n < 2 || cfg.struts.every((s) => s.width === width);
+
   // Rebuild the chip list only when its length changes, so focus is kept.
   if (strutList.children.length !== n) {
     strutList.replaceChildren(
@@ -258,8 +296,8 @@ function renderControls(): void {
     const pick = li.firstElementChild as HTMLButtonElement;
     pick.textContent = `${i + 1} · ${fmtAngle(s.angle)}`;
     pick.setAttribute('aria-pressed', String(i === selected));
-    pick.setAttribute('aria-label', `Select strut ${i + 1}, at ${fmtAngle(s.angle)}, ${fmtWidth(s.width)} wide`);
-    pick.title = `${fmtWidth(s.width)} wide`;
+    pick.setAttribute('aria-label', `Select strut ${i + 1}, at ${fmtAngle(s.angle)}, ${formatWidth(s.width)} wide`);
+    pick.title = `${formatWidth(s.width)} wide`;
     li.classList.toggle('selected', i === selected);
   });
 }
@@ -480,6 +518,8 @@ for (const b of document.querySelectorAll<HTMLButtonElement>('[data-aperture]'))
   b.addEventListener('click', () => setAperture(b.dataset.aperture as ApertureId));
 }
 addBtn.addEventListener('click', addStrut);
+widthInput.addEventListener('input', () => setWidth(sliderToWidth(Number(widthInput.value))));
+widthAllBtn.addEventListener('click', applyWidthToAll);
 removeBtn.addEventListener('click', () => removeStrut(selected));
 clearBtn.addEventListener('click', () => {
   const next = { ...cfg, struts: [] };

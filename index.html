@@ -96,6 +96,16 @@
             <button type="button" class="btn" id="remove-strut">Remove selected</button>
             <button type="button" class="btn" id="clear-struts">Remove all</button>
           </div>
+          <div class="width-control">
+            <label for="strut-width" id="strut-width-label">Width</label>
+            <input type="range" id="strut-width" min="0" max="200" step="1" />
+            <output id="strut-width-value" for="strut-width"></output>
+            <button type="button" class="btn" id="width-all">Apply to all</button>
+          </div>
+          <p class="hint">
+            R is the mirror's radius. A thinner strut spreads its light over wider angles, so its
+            spike is longer and fainter; a thicker one makes a shorter, brighter spike.
+          </p>
           <p class="hint">
             Drag a numbered handle (or the strut itself) around the circle to turn it. With a handle
             focused, the arrow keys turn it (Shift for 15°) and Delete removes it. The selected strut is
