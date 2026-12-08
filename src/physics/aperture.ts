@@ -114,8 +114,9 @@ export function isApertureId(v: unknown): v is ApertureId {
 export interface ApertureSampler {
   /**
    * Open fraction (0..1) of a square sample of side `size` centred on (x, y).
-   * Thin segment gaps are box-filtered analytically across their width;
-   * outer edges are point-sampled (callers supersample those).
+   * Segmented mirrors are box-filtered across the nearest cell edge (gaps,
+   * rim and central hole alike); round and polygonal outlines are
+   * point-sampled (callers supersample those).
    */
   coverage(x: number, y: number, size: number): number;
   /** Exact point test (gaps included). */
@@ -270,14 +271,21 @@ function segmentedSampler(spec: SegmentedSpec): ApertureSampler {
     },
     coverage(x, y, size) {
       const [i, j, lx, ly] = cell(x, y);
-      if (!inSet(i, j)) return 0;
       const [d, ni, nj] = nearestEdge(lx, ly);
-      // Box-filter the sample across the nearest edge. The blocked band is
-      // the gap [-g/2, g/2] about the cell edge if the neighbour is a
-      // segment, or everything beyond g/2 inside the cell if it is not.
+      // Box-filter the sample across the nearest cell edge; d is its
+      // distance from the sample centre, positive into this cell.
       const lo = d - size / 2;
       const hi = d + size / 2;
-      const blocked = inSet(i + ni, j + nj) ? overlap(lo, hi, -hg, hg) : overlap(lo, hi, -Infinity, hg);
+      const neighbour = inSet(i + ni, j + nj);
+      if (!inSet(i, j)) {
+        // Outside the mirror (beyond the rim or in the missing centre): the
+        // sample may still reach into a segment across the edge, whose glass
+        // starts g/2 beyond it.
+        return neighbour ? overlap(lo, hi, -Infinity, -hg) / size : 0;
+      }
+      // Blocked: the gap [-g/2, g/2] about the edge if the neighbour is a
+      // segment, or everything beyond g/2 inside this cell if it is not.
+      const blocked = neighbour ? overlap(lo, hi, -hg, hg) : overlap(lo, hi, -Infinity, hg);
       return 1 - blocked / size;
     },
   };

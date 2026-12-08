@@ -64,9 +64,14 @@ describe('aperture shapes', () => {
     const jw = apertureSampler('jwst');
     expect(jw.contains(0, 0)).toBe(false); // missing central segment
     const L = segmentLattice({ kind: 'segmented', rings: 2, flatToFlat: 1.32, gap: 0.007, vertexAngle: 0 });
-    // The gap between the centre cell and segment A1 (directly above) sits at y = pitch/2.
-    expect(jw.contains(0, L.pitch / 2)).toBe(false);
+    // The edge of the central hole: segment A1's glass starts g/2 above y = pitch/2.
+    expect(jw.contains(0, L.pitch / 2 + L.gap / 4)).toBe(false);
     expect(jw.contains(0, L.pitch / 2 + L.gap)).toBe(true);
+    // The gap between A1 and the B segment above it, centred on y = 1.5·pitch.
+    expect(jw.contains(0, 1.5 * L.pitch)).toBe(false);
+    expect(jw.contains(0, 1.5 * L.pitch + L.gap / 4)).toBe(false);
+    expect(jw.contains(0, 1.5 * L.pitch - L.gap)).toBe(true);
+    expect(jw.contains(0, 1.5 * L.pitch + L.gap)).toBe(true);
     expect(jw.contains(0, 0.99)).toBe(true); // the array's flat top is at about 0.993
     expect(jw.contains(0, 0.995)).toBe(false);
     const sq = apertureSampler('square');
@@ -92,6 +97,14 @@ describe('aperture shapes', () => {
       }
       expect(blocked / L.gap).toBeGreaterThan(0.97);
       expect(blocked / L.gap).toBeLessThan(1.03);
+    }
+  });
+
+  it('segmented rims are filtered from both sides: no inward bias even on a coarse grid', () => {
+    for (const id of ['jwst', 'keck'] as const) {
+      const n = 64;
+      const area = rasterArea(rasterizePupil(bare(id), n, 4), n);
+      expect(Math.abs(area / apertureArea(id) - 1)).toBeLessThan(0.0007);
     }
   });
 
