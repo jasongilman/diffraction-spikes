@@ -97,6 +97,8 @@ function compact(n: number): string {
 }
 
 const fmtAngle = (a: number) => `${Math.round(a * 10) / 10}°`;
+/** Strut width in units of the mirror radius, e.g. "0.036 R". */
+const fmtWidth = (w: number) => `${Number(w.toPrecision(2))} R`;
 
 /** Rim angle in the middle of the widest gap between the struts' rim ends. */
 function freeRimAngle(struts: Strut[]): number {
@@ -121,6 +123,8 @@ let cfg: TelescopeConfig = presetConfig(startPreset);
 let selected = 0;
 /** The preset the struts still match, or null once edited. */
 let activePreset: PresetId | null = startPreset;
+/** Width of the first strut the last time there was one; Add strut reuses it. */
+let lastStrutWidth = DEFAULT_STRUT_WIDTH;
 let camera: CameraPreset = 'default';
 let userPaused = mediaMatches(REDUCED_MOTION);
 let visible = true;
@@ -154,6 +158,7 @@ const playBtn = $<HTMLButtonElement>('play-toggle');
 
 function setConfig(next: TelescopeConfig, preset: PresetId | null): void {
   cfg = sanitizeConfig(next);
+  if (cfg.struts.length > 0) lastStrutWidth = cfg.struts[0].width;
   if (preset && configKey(cfg) !== configKey(presetConfig(preset))) preset = null;
   activePreset = preset;
   if (selected >= cfg.struts.length) selected = cfg.struts.length - 1;
@@ -179,7 +184,9 @@ function setAperture(id: ApertureId): void {
 
 function addStrut(): void {
   if (cfg.struts.length >= LIMITS.maxStruts) return;
-  const width = cfg.struts[0]?.width ?? DEFAULT_STRUT_WIDTH;
+  // Match the telescope's struts, even after they have all been removed: a
+  // thinner strut would make a longer, fainter spike than the ones it replaces.
+  const width = cfg.struts[0]?.width ?? lastStrutWidth;
   const strut: Strut = { angle: 0, width, offset: 0 };
   strut.angle = Math.round(angleForRim(strut, freeRimAngle(cfg.struts)));
   selected = cfg.struts.length;
@@ -251,7 +258,8 @@ function renderControls(): void {
     const pick = li.firstElementChild as HTMLButtonElement;
     pick.textContent = `${i + 1} · ${fmtAngle(s.angle)}`;
     pick.setAttribute('aria-pressed', String(i === selected));
-    pick.setAttribute('aria-label', `Select strut ${i + 1}, at ${fmtAngle(s.angle)}`);
+    pick.setAttribute('aria-label', `Select strut ${i + 1}, at ${fmtAngle(s.angle)}, ${fmtWidth(s.width)} wide`);
+    pick.title = `${fmtWidth(s.width)} wide`;
     li.classList.toggle('selected', i === selected);
   });
 }

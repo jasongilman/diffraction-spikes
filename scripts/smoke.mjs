@@ -87,8 +87,14 @@ try {
   await page.click('[data-preset=jwst]');
   check((await count()) === '8', 'JWST preset shows 8 spikes');
   check((await page.locator('.strut-editor polygon.aperture').count()) === 18, 'JWST mirror draws 18 segments');
+  const presetWidth = await page.locator('.strut-list .chip').first().getAttribute('title');
   await page.click('#clear-struts');
   check((await count()) === '6', 'JWST mirror without struts shows 6 spikes');
+  await page.click('#add-strut');
+  const addedWidth = await page.locator('.strut-list .chip').first().getAttribute('title');
+  check(addedWidth === presetWidth, `a strut added after Remove all keeps the preset's width (${presetWidth} → ${addedWidth})`);
+  check((await count()) === '8', 'that strut (vertical) brings back the horizontal pair (8 spikes)');
+  await page.click('#clear-struts');
   await page.click('[data-aperture=square]');
   check((await count()) === '4', 'a bare square mirror shows 4 spikes');
   await page.click('[data-aperture=circle]');
