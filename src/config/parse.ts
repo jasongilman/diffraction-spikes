@@ -17,8 +17,10 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 
 /** Normalise an angle in degrees to [0, 360). */
 export function normalizeAngle(deg: number): number {
-  const a = ((deg % 360) + 360) % 360;
-  return a === 360 ? 0 : a; // guards rounding of tiny negative inputs
+  // Only shift negative angles: (d % 360 + 360) % 360 would turn 43.3 into 43.30000000000001.
+  const r = deg % 360;
+  const a = r < 0 ? r + 360 : r;
+  return a === 360 ? 0 : a + 0; // 360 guards rounding of tiny negative inputs; + 0 turns -0 into 0
 }
 
 /**

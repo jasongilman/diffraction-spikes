@@ -7,6 +7,9 @@ describe('normalizeAngle', () => {
     expect(normalizeAngle(-30)).toBe(330);
     expect(normalizeAngle(720)).toBe(0);
     expect(normalizeAngle(365)).toBe(5);
+    expect(normalizeAngle(43.3)).toBe(43.3);
+    expect(normalizeAngle(403.3 - 360)).toBe(403.3 - 360);
+    expect(Object.is(normalizeAngle(-0), 0)).toBe(true);
     const tiny = normalizeAngle(-1e-15);
     expect(tiny >= 0 && tiny < 360).toBe(true);
   });
@@ -113,7 +116,11 @@ describe('presets', () => {
       expect(s.width).toBe(0.064);
       expect(Math.abs(s.offset)).toBe(0.18);
     }
-    expect(r.config.struts.map((s) => s.angle)).toEqual([137.25, 42.75, 259.75, 165.25, 14.75, 280.25]);
+    expect(r.config.struts.map((s) => s.angle)).toEqual([136.7, 43.3, 257.5, 161.4, 18.6, 282.5]);
+    // Measured spike gaps: loose pairs, 24.7/34.2/25.0/34.2/24.7/37.2°.
+    const dirs = r.config.struts.map((s) => s.angle % 180).sort((a, b) => a - b);
+    const gaps = dirs.map((d, i) => (i === dirs.length - 1 ? dirs[0] + 180 : dirs[i + 1]) - d);
+    gaps.forEach((g, i) => expect(g).toBeCloseTo([24.7, 34.2, 25.0, 34.2, 24.7, 37.2][i], 1));
   });
 
   it('roman pairs match the measured projections (V point, emergence, rim spacing)', () => {

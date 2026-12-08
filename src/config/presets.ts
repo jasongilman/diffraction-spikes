@@ -9,30 +9,40 @@ const radial = (angles: number[], width: number): Strut[] =>
  * coronagraph pupil masks page) and checked against STPSF's WFI pupil for
  * detector WFI01: strut directions agree within about 1°.
  *
- * Three bipod pairs. Seen in projection each pair is a V whose point sits behind
- * the secondary: the two tube lines are about 94.5° apart and cross 0.245 R
- * (0.12 D) from the centre on the pair's spoke. Each line misses the optical
- * axis by 0.18 R, so the struts are offset, not radial, which is why Roman has
- * 12 spikes rather than 6. Spokes point at 12:00, about 7:55 and about 4:05
- * (90°, 212.5°, 327.5°): mirror-symmetric about the vertical, but about 2.5°
- * off exact three-fold symmetry, so pairs mode (evenly spaced spokes) cannot
- * reproduce it. Obscuration diameter 0.3 D and strut width 0.032 D are from
- * Krist et al. 2023 (JATIS 9(4), 045002); in units of R that is 0.30 and 0.064.
+ * Three bipod pairs, each a V in projection with its point behind the
+ * secondary. Spikes depend only on the tubes' directions, so those are set
+ * directly. Each pair's bisector and splay:
+ *   tubes 2+3: axis  90.0° (12:00), splay 93.4°
+ *   tubes 4+5: axis 209.5° ( 8:01), splay 96.1°
+ *   tubes 6+1: axis 330.5° ( 3:59), splay 96.1°
+ * The pairs sit almost exactly 120° apart; the asymmetry is the top pair's
+ * narrower splay, which gives spike gaps of 24.7°, 34.2°, 25.0°, 34.2°, 24.7°
+ * and 37.2° (loose pairs).
+ *
+ * Each tube's line misses the optical axis by 0.17–0.20 R (offset, not
+ * radial: that is why Roman has 12 spikes rather than 6). The preset uses
+ * 0.18 R for all six, which puts each pair's crossing point on its bisector;
+ * offsets move where the lines cross but not the spike angles. Obscuration
+ * diameter 0.3 D and strut width 0.032 D are from Krist et al. 2023 (JATIS
+ * 9(4), 045002); in units of R that is 0.30 and 0.064.
  */
-const ROMAN_SPOKES = [90, 212.5, 327.5];
-const ROMAN_HALF_SPLAY = 47.25;
 const ROMAN_OFFSET = 0.18;
 const ROMAN_WIDTH = 0.064;
+/** [counter-clockwise tube, clockwise tube] of each pair, degrees. */
+const ROMAN_PAIRS: [number, number][] = [
+  [136.7, 43.3],
+  [257.5, 161.4],
+  [18.6, 282.5],
+];
 
 function romanStruts(): Strut[] {
-  const struts: Strut[] = [];
-  for (const phi of ROMAN_SPOKES) {
-    // The vane splayed counter-clockwise of the spoke lies on the clockwise side
-    // of the axis (negative offset) and vice versa, so the pair crosses on the spoke.
-    struts.push({ angle: (phi + ROMAN_HALF_SPLAY) % 360, width: ROMAN_WIDTH, offset: -ROMAN_OFFSET });
-    struts.push({ angle: (phi - ROMAN_HALF_SPLAY + 360) % 360, width: ROMAN_WIDTH, offset: ROMAN_OFFSET });
-  }
-  return struts;
+  // The tube splayed counter-clockwise of its pair's axis lies on the clockwise
+  // side of the optical axis (negative offset) and vice versa, so each pair's
+  // lines cross out along the axis, behind the secondary.
+  return ROMAN_PAIRS.flatMap(([ccw, cw]) => [
+    { angle: ccw, width: ROMAN_WIDTH, offset: -ROMAN_OFFSET },
+    { angle: cw, width: ROMAN_WIDTH, offset: ROMAN_OFFSET },
+  ]);
 }
 
 export const PRESETS: Record<PresetId, Preset> = {

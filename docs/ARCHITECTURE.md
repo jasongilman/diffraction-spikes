@@ -20,8 +20,8 @@ export function getPreset(id: string): Preset | undefined;
 - hubble: obstruction 0.33, 4 radial vanes at 0/90/180/270, width 0.02 → 4 spikes.
 - tri: obstruction 0.33, 3 radial vanes at 90/210/330, width 0.02 → 6 spikes.
 - roman: `approximate: true` (measured to about ±1°), obstruction 0.30, six individual struts
-  (no `pairs`): spokes 90/212.5/327.5°, each pair at spoke ± 47.25° with offsets ∓0.18, width
-  0.064 → 12 spikes. Description cites the Phase C pupil (Riggs/JPL 2020, via IPAC), the STPSF
+  (no `pairs`): directions 136.7/43.3, 257.5/161.4, 18.6/282.5° (pair bisectors 90/209.5/330.5°,
+  splays 93.4/96.1/96.1°), offsets ∓0.18 within each pair, width 0.064 → 12 spikes. Description cites the Phase C pupil (Riggs/JPL 2020, via IPAC), the STPSF
   WFI pupil, and Krist et al. 2023. See the comment in presets.ts.
 - none: obstruction 0.33, no struts → 0 spikes.
 

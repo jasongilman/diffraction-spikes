@@ -200,15 +200,21 @@ are exaggerated (a few degrees, where the real ones are microradians), as its la
   - obstruction 0.30 R; every tube 0.064 R wide and offset 0.18 R from the optical axis (not
     radial, which is why Roman has 12 spikes rather than 6; Melchior, Spergel & Lanz 2018,
     arXiv:1708.00022);
-  - spokes (where each pair's V points) at 90°, 212.5° and 327.5°, i.e. 12:00, about 7:55 and
-    about 4:05 on a clock face: mirror-symmetric about the vertical but about 2.5° off exact
-    three-fold symmetry;
-  - each pair's tubes 94.5° apart in projection, their lines crossing 0.245 R (0.12 D) out
-    along the spoke, behind the secondary. They emerge from the obscuration about 0.054 D apart
-    and reach the rim 0.60 D apart, matching the measured pupil.
+  - tube directions 18.6°, 43.3°, 136.7°, 161.4°, 257.5° and 282.5°, set directly. As pairs,
+    the bisectors sit at 90.0° (12:00), 209.5° (8:01) and 330.5° (3:59), almost exactly 120°
+    apart, with splays of 93.4° for the top pair and 96.1° for the other two. The top pair's
+    narrower splay is what makes the spike gaps 24.7°, 34.2°, 25.0°, 34.2°, 24.7° and 37.2°
+    (loose pairs) rather than an even 25.5°/34.5°;
+  - each pair's lines cross about 0.12 D out along its bisector, behind the secondary. They
+    emerge from the obscuration about 0.05 D apart and reach the rim about 0.6 D apart, matching
+    the measured pupil. Offsets move where the lines cross but not the spike angles.
 
-  Because the spokes are not evenly spaced, this preset uses individual struts rather than pairs
-  mode. The published pupils don't say whether they are seen from the front or the back; a
+  Because the three splays differ, this preset uses individual struts rather than pairs mode;
+  pairs mode with `pairs="3" splay="94.5" pair-separation="-0.36" pair-rotation="90"` puts
+  every tube within 1.4° of its measured direction, and every spike gap within 1° of the
+  measured one except the 37.2° gap, which comes out 2.7° short.
+
+  The published pupils don't say whether they are seen from the front or the back. A
   left-right flip changes nothing, but a top-bottom flip would put the single pair at 6:00.
   The element marks the geometry as measured to about ±1° while the preset is selected. Roman's
   per-filter WFI pupil masks are somewhat larger (for example struts 0.035–0.045 D wide on
