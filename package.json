@@ -1,36 +1,18 @@
 {
-  "name": "spike-telescope",
+  "name": "diffraction-spikes",
   "version": "0.1.0",
-  "description": "Embeddable web component explaining how diffraction spikes form in reflecting telescopes",
+  "description": "Interactive page explaining how diffraction spikes form in reflecting telescopes",
   "type": "module",
   "license": "MIT",
-  "main": "./dist/spike-telescope.js",
-  "module": "./dist/spike-telescope.js",
-  "types": "./dist/types/index.d.ts",
-  "exports": {
-    ".": {
-      "types": "./dist/types/index.d.ts",
-      "import": "./dist/spike-telescope.js"
-    }
-  },
-  "sideEffects": [
-    "./dist/spike-telescope.js"
-  ],
-  "files": [
-    "dist"
-  ],
   "scripts": {
     "dev": "vite",
-    "build": "npm run build:lib && npm run build:demo",
-    "build:lib": "vite build && tsc -p tsconfig.build.json",
+    "build": "vite build",
+    "preview": "vite preview",
     "typecheck": "tsc --noEmit -p .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "check:bundle": "node scripts/check-bundle.mjs",
-    "build:demo": "vite build --config vite.demo.config.ts",
-    "preview": "vite preview --config vite.demo.config.ts",
     "smoke": "node scripts/smoke.mjs",
-    "check": "npm run typecheck && npm test && npm run build:lib && npm run check:bundle && npm run build:demo"
+    "check": "npm run typecheck && npm test && npm run build"
   },
   "devDependencies": {
     "@types/three": "^0.187.0",
@@ -38,5 +20,6 @@
     "typescript": "^7.0.2",
     "vite": "^8.4.2",
     "vitest": "^5.1.2"
-  }
+  },
+  "private": true
 }

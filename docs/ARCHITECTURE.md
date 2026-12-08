@@ -178,13 +178,6 @@ display size with `image-rendering: pixelated` off (smooth). Draws a scale bar l
 (e.g. "10 λ/D") in the bottom-left, readable on the dark image, and short ticks at the image edge
 for `markerAngles` (only the outermost pixels; the data is never altered).
 
-### `view2d/pupilInset.ts`
-```ts
-/** Draw the pupil mask into a small canvas: open = light, blocked = dark, with a thin aperture outline; optionally one vane filled in a highlight colour. */
-export function drawPupilInset(canvas: HTMLCanvasElement, pupil: Float32Array, size: number,
-  highlight?: { strut: Strut; obstruction: number; color: string }): void;
-```
-
 ## view3d/
 
 ### `view3d/optics.ts` (pure math, no three.js import, unit-tested)
@@ -267,70 +260,59 @@ line marking where the highlighted strut's diffracted light lands, undiffracted 
 converging to focus), diffracted rays from the highlighted strut (tilted perpendicular to it,
 exaggerated ~4°, traced to the sensor line), and expanding cylindrical wave shells around the
 highlighted strut. A fixed DOM label "Not to scale · diffraction angles exaggerated" is the
-element's responsibility. Camera presets: see cameras.ts. OrbitControls for mouse/touch; keyboard
-handled by element buttons. The camera re-frames on resize until the user orbits. Rebuilds
+page's responsibility. Camera presets: see cameras.ts. OrbitControls for mouse/touch; keyboard
+handled by the page's buttons. The camera re-frames on resize until the user orbits. Rebuilds
 dispose geometries only; the shared materials are disposed once, in `dispose()`, which also
 releases the GL context (`forceContextLoss`). The wavefront mask's central shadow matches the
 secondary housing the model draws. Small DOM labels (Star, Spider vane, Secondary (convex),
 Primary (concave), Sensor) are positioned each frame from projected world points.
 
-## element/
+## app/ and the page
 
-### `element/SpikeTelescope.ts`
-Custom element `<spike-telescope>`, Shadow DOM. Attributes:
-`preset`, `struts` (JSON), `obstruction`, `pairs`, `splay`, `pair-separation`, `pair-rotation`,
-`strut-width`, `views` (both|3d|sensor), `controls` (default true; "false" hides the panel but
-keeps a Play/Pause button), `stretch` (asinh|log), `photon-rate` (maximum photons/s the exposure
-ramps up to, default 4,000,000, range 100–20,000,000), `autoplay` (default true; ignored under
-prefers-reduced-motion), `theme` (auto|light|dark, default auto).
-Precedence: `struts` JSON > pairs attributes > `preset` (default hubble).
-JS API: `config` get/set (TelescopeConfig; readable and settable before connection, and a value
-set before the element is defined is upgraded), `play()`, `pause()`, `reset()`, read-only
-`expectedSpikes` (from the config, so hidden vanes don't count). Events: `config-change`
-(detail: {config, expectedSpikes}).
-Exposure: PSF options `{pupilSize: 256, pad: 2, cropSize: 256}` (0.5 λ/D per pixel, ±64 λ/D).
-A fresh exposure opens with 1,000 photons; a new PSF replacing an exposure re-exposes
-min(previous, 200,000). Each frame adds `min(photonRate, max(1000, N·ln 10)) · dt` photons (×10
-per second while ramping), throttled to a 4 ms sampling budget per frame shared by all
-streaming instances (cost per photon measured on the fly), and stops at 2·10⁹. Paused: a new
-PSF shows a static exposure of 2,000,000 photons (or the previous count, up to 3,000,000).
-Lifecycle: IntersectionObserver + visibilitychange pause the 3D loop and photon stream; resume
-when visible if playing. ResizeObserver → layout `wide` (side by side) vs `narrow` (stacked).
-`prefers-reduced-motion: reduce` → starts paused. All listeners/observers removed and three.js
-resources disposed in `disconnectedCallback`. Attributes are read on the first connect only;
-later reconnects keep geometry, display settings, pause state, the PSF and the photons. A PSF is
-requested whenever the sensor is shown and the installed PSF's config differs from the current
-one (so changes made with `views="3d"` are picked up). Attribute errors and PSF errors are kept
-apart and each clears when superseded. The class extends `HTMLElement` only where it exists, so
-the module imports in Node/SSR. Styles are a shared constructable stylesheet
-(`adoptedStyleSheets`, not subject to CSP `style-src`), with a `<style>` fallback.
-Linking the views: the highlighted vane's spike direction is ticked at the sensor image's edge,
-the vane is filled in the aperture inset, both in the 3D view's pink.
+### `index.html` + `src/main.ts`
+One static page: preamble, controls card (aperture diagram, spike-count badge, Hubble/Roman
+preset buttons, strut chip list with × remove, Add strut / Remove selected), then the views: the
+sensor (SensorView canvas, Pause/Reset photons) beside the 3D scene (TelescopeScene, camera
+buttons). `main.ts` owns the state (`cfg: TelescopeConfig`, `selected` strut index, the preset
+the struts still match) and is the only module that touches the page DOM.
+- Every edit goes through `setConfig` (sanitised): re-renders the controls, schedules a 3D
+  update (coalesced to one `scene.setConfig` + `setHighlightedStrut` per animation frame),
+  updates the sensor's pink edge ticks for the selected strut, and requests a PSF.
+- PSF requests are serialised: while one is computing, later edits wait, and when it lands a
+  new one is computed for the latest struts if they changed. A drag therefore refreshes the
+  image as fast as the worker allows without superseding every request.
+- Exposure: opens with 1,000 photons; rate `min(4e6, max(1000, N·ln 10))` per second;
+  6 ms sampling budget per frame; stops at 2·10⁹. A new PSF re-exposes min(previous, 200,000)
+  (paused: a static 2,000,000-photon exposure). PSF options `{pupilSize: 256, pad: 2,
+  cropSize: 256}`.
+- Pauses when the views leave the viewport or the tab is hidden; starts paused under
+  `prefers-reduced-motion`. Page theme (auto/light/dark, saved in localStorage) is applied to
+  the CSS and the 3D scene.
 
-### `element/controls.ts`
-`ViewToolbar`: play/pause, reset and the camera preset buttons, placed between the views and the
-panel so they precede the strut list in DOM order; compact mode (controls="false") keeps only
-Play/Pause. `CAMERA_EXPLANATIONS`: the one-line text shown under the 3D view per preset.
-`ControlPanel`: native labelled inputs: preset select; obstruction; mode (individual struts |
-pairs; a round-trip through pairs mode restores the individual struts if the pairs were not
-edited); strut list (each a `<fieldset>` with angle/width/offset range + number inputs, remove
-button); add-strut button (disabled at 12); pairs inputs; highlighted strut; white level (% of
-core peak), stretch select, minimum softening; show-expected toggle; max photon rate.
-Keyboard accessible, visible focus, `aria-live="polite"` region for the spike count.
+### `app/strutEditor.ts`
+```ts
+export function rimPoint(s: Strut): { x: number; y: number; angle: number }; // where the vane meets the rim
+export function angleForRim(s: Strut, rimAngle: number): number;            // inverse: vane angle putting its rim end there
+export class StrutEditor {
+  constructor(cb: { onMove(i, angle); onSelect(i); onRemove(i); onDrag?(dragging) });
+  readonly element: SVGSVGElement;
+  render(struts: Strut[], obstruction: number, selected: number): void; // updates in place
+  focusHandle(index: number): void;
+}
+```
+SVG of the aperture (seen from the star, y up) with the obstruction, the vanes (drawn at least
+0.03 R wide) and one numbered handle per vane on a track just outside the rim. Dragging a handle
+or vane (pointer captured on the SVG) moves the vane so its rim end follows the pointer, in 0.5°
+steps; offset vanes (Roman) keep their offset. Handles are `role="slider"`: arrows turn by 1°
+(Shift 15°), Delete/Backspace removes. The editor only reports intents.
 
-### `element/styles.ts`
-Exported CSS string. Theme via CSS custom properties on `:host` (including `--st-error` and
-`--st-control-border`, which keeps form-control borders at ≥ 3:1 contrast), light/dark via `theme`
-attribute or `prefers-color-scheme`. Sensor image background stays dark in both themes.
+### `app/lifecycle.ts`
+`watchVisibility`, `watchSize`, `watchMedia`, `mediaMatches`, `Debouncer`.
 
-## Entry: `src/index.ts`
-Defines the element if not already defined (and only where `customElements` exists); exports
-`SpikeTelescope`, `TAG_NAME`, `PRESETS`, `PRESET_IDS`, `getPreset`, `computePsf`,
-`expectedSpikeCount`, `distinctDirections`, `spikeAngles`, `visibleStruts`, and the types
-(`ConfigChangeDetail`, `SpikeInput` and everything in `config/types.ts`).
+### `app/styles.css`
+Page stylesheet; light/dark via `prefers-color-scheme` or `data-theme` on `<html>`. The sensor
+image stays dark in both themes.
 
 ## Build
-`npm run build:lib` → `dist/spike-telescope.js` (+ map; three.js and the worker inlined, no code
-splitting) and `dist/types/**/*.d.ts` (`tsc -p tsconfig.build.json`). `package.json` `exports`
-points at both. three.js is a devDependency. `scripts/check-bundle.mjs` also imports the bundle
-in Node and checks the declarations exist.
+`npm run build` → `dist/` (static site; three.js and the PSF worker bundled, the worker
+inlined). `scripts/smoke.mjs` drives the built page in headless Chromium.

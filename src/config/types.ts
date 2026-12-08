@@ -1,5 +1,5 @@
 /**
- * Shared types and coordinate conventions for <spike-telescope>.
+ * Shared types and coordinate conventions for the diffraction-spikes page.
  *
  * PUPIL COORDINATES (used everywhere: pupil mask, PSF image, 3D model):
  *   - Units: the primary aperture radius R = 1. The aperture is the unit disc.
