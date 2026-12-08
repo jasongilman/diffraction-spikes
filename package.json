@@ -1,0 +1,34 @@
+{
+  "name": "spike-telescope",
+  "version": "0.1.0",
+  "description": "Embeddable web component explaining how diffraction spikes form in reflecting telescopes",
+  "type": "module",
+  "license": "MIT",
+  "main": "./dist/spike-telescope.js",
+  "module": "./dist/spike-telescope.js",
+  "types": "./dist/types/index.d.ts",
+  "exports": {
+    ".": "./dist/spike-telescope.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && vite build --config vite.demo.config.ts",
+    "build:lib": "vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "check:bundle": "node scripts/check-bundle.mjs"
+  },
+  "dependencies": {
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.187.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  }
+}
