@@ -109,15 +109,44 @@ body {
   font-size: 15px;
 }
 .control-group h3 {
-  margin: 0 0 6px;
+  margin: 0;
   font-size: 0.8em;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--muted);
 }
 .controls-side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.hint { margin: 6px 0 0; font-size: 0.87em; color: var(--muted); line-height: 1.45; }
-.hint.inline { margin: 0 0 0 6px; text-transform: none; letter-spacing: 0; font-weight: 400; }
+.control-group h3 .tally { margin-left: 6px; text-transform: none; letter-spacing: 0; font-weight: 400; }
+
+/* On-demand help: a "?" beside each group's heading toggles an inline panel. */
+.group-head { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; }
+.help-btn {
+  position: relative;
+  flex: none;
+  width: 22px; height: 22px;
+  padding: 0;
+  border: 1px solid var(--control-border);
+  border-radius: 50%;
+  background: var(--card);
+  color: var(--muted);
+  font: inherit; font-size: 13px; font-weight: 700; line-height: 1;
+  cursor: pointer;
+}
+/* A 36 px hit area for touch, without changing the layout. */
+.help-btn::after { content: ""; position: absolute; inset: -7px; }
+.help-btn:hover { color: var(--fg); border-color: var(--fg); }
+.help-btn[aria-expanded="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+.help {
+  margin: 0 0 8px;
+  padding: 8px 12px;
+  border-left: 3px solid var(--accent);
+  border-radius: 0 6px 6px 0;
+  background: var(--panel);
+  font-size: 0.87em;
+  line-height: 1.45;
+}
+.help p { margin: 0; }
+.help p + p { margin-top: 6px; }
 
 .badge {
   align-self: flex-start;

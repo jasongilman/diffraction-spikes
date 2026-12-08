@@ -4,6 +4,7 @@ export interface PsfRequest {
   type: 'compute';
   jobId: number;
   config: TelescopeConfig;
+  /** Sampling, and the light's band: options.bandwidth (Δλ/λ0, 0 = one wavelength) and bandSamples. */
   options?: PsfOptions;
 }
 

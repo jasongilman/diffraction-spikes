@@ -68,28 +68,53 @@
           Expected spikes: <strong id="spike-count">4</strong> <span id="spike-explain" class="explain"></span>
         </div>
         <div class="control-group">
-          <h3>Presets</h3>
-          <div class="btn-group" id="presets">
+          <div class="group-head">
+            <h3 id="presets-title">Presets</h3>
+            <button type="button" class="help-btn" aria-expanded="false" aria-controls="preset-help" aria-label="About the presets">?</button>
+          </div>
+          <div class="help" id="preset-help" hidden>
+            <p id="preset-note"></p>
+          </div>
+          <div class="btn-group" id="presets" role="group" aria-labelledby="presets-title">
             <button type="button" class="btn" data-preset="hubble" aria-pressed="false">Hubble</button>
             <button type="button" class="btn" data-preset="roman" aria-pressed="false">Roman</button>
             <button type="button" class="btn" data-preset="jwst" aria-pressed="false">JWST</button>
             <button type="button" class="btn" data-preset="keck" aria-pressed="false">Keck</button>
           </div>
-          <p class="hint" id="preset-note"></p>
         </div>
         <div class="control-group">
-          <h3>Primary mirror</h3>
-          <div class="btn-group" id="apertures" role="group" aria-label="Primary mirror shape">
+          <div class="group-head">
+            <h3 id="apertures-title">Primary mirror</h3>
+            <button type="button" class="help-btn" aria-expanded="false" aria-controls="aperture-help" aria-label="About the primary mirror">?</button>
+          </div>
+          <div class="help" id="aperture-help" hidden>
+            <p id="aperture-note"></p>
+          </div>
+          <div class="btn-group" id="apertures" role="group" aria-labelledby="apertures-title">
             <button type="button" class="btn" data-aperture="circle" aria-pressed="true">Circle</button>
             <button type="button" class="btn" data-aperture="square" aria-pressed="false">Square</button>
             <button type="button" class="btn" data-aperture="hexagon" aria-pressed="false">Hexagon</button>
             <button type="button" class="btn" data-aperture="jwst" aria-pressed="false">JWST segments</button>
             <button type="button" class="btn" data-aperture="keck" aria-pressed="false">Keck segments</button>
           </div>
-          <p class="hint" id="aperture-note"></p>
         </div>
         <div class="control-group">
-          <h3>Struts <span class="hint inline" id="strut-tally"></span></h3>
+          <div class="group-head">
+            <h3>Struts <span class="tally" id="strut-tally"></span></h3>
+            <button type="button" class="help-btn" aria-expanded="false" aria-controls="strut-help" aria-label="About editing the struts">?</button>
+          </div>
+          <div class="help" id="strut-help" hidden>
+            <p>
+              Drag a numbered handle (or the strut itself) around the circle to turn it. With a handle
+              focused, the arrow keys turn it (Shift for 15°) and Delete removes it. The selected strut is
+              pink, and so is its diffracted light in the views below.
+            </p>
+            <p>
+              Width is in units of R, the mirror's radius. A thinner strut spreads its light over wider
+              angles, so its spike is longer and fainter; a thicker one makes a shorter, brighter spike.
+              A new strut takes the selected strut's width.
+            </p>
+          </div>
           <ul class="strut-list" id="strut-list" aria-label="Struts"></ul>
           <div class="btn-group">
             <button type="button" class="btn btn-primary" id="add-strut">Add strut</button>
@@ -102,15 +127,27 @@
             <output id="strut-width-value" for="strut-width"></output>
             <button type="button" class="btn" id="width-all">Apply to all</button>
           </div>
-          <p class="hint">
-            R is the mirror's radius. A thinner strut spreads its light over wider angles, so its
-            spike is longer and fainter; a thicker one makes a shorter, brighter spike.
-          </p>
-          <p class="hint">
-            Drag a numbered handle (or the strut itself) around the circle to turn it. With a handle
-            focused, the arrow keys turn it (Shift for 15°) and Delete removes it. The selected strut is
-            pink, and so is its diffracted light in the views below.
-          </p>
+        </div>
+        <div class="control-group">
+          <div class="group-head">
+            <h3 id="light-title">Light</h3>
+            <button type="button" class="help-btn" aria-expanded="false" aria-controls="light-help" aria-label="About the light">?</button>
+          </div>
+          <div class="help" id="light-help" hidden>
+            <p id="light-note"></p>
+            <p>
+              The two edges of a strut w wide diffract light that interferes, so at one wavelength its
+              spike goes dark every D/w λ/D along its length. Those distances grow with the wavelength,
+              so light spread over a band of wavelengths fills the gaps in. Real telescopes take images
+              through filters, so in real images the gaps are faint or gone. Here λ is the band's centre
+              wavelength, as on the sensor's λ/D scale bar.
+            </p>
+          </div>
+          <div class="btn-group" id="lights" role="group" aria-labelledby="light-title">
+            <button type="button" class="btn" data-light="mono" aria-pressed="false">One wavelength</button>
+            <button type="button" class="btn" data-light="filter" aria-pressed="true">Filter (25%)</button>
+            <button type="button" class="btn" data-light="wide" aria-pressed="false">Wide filter (73%)</button>
+          </div>
         </div>
       </div>
     </section>

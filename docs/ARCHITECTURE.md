@@ -29,6 +29,17 @@ export function getPreset(id: string): Preset | undefined;
   width 0.0047, following hcipy's Keck pupil → 6 spikes.
 - none: obstruction 0.33, no struts → 0 spikes.
 
+### `config/light.ts`
+```ts
+export const LIGHTS: Record<LightId, { id; label; bandwidth; description }>;
+export const LIGHT_IDS: LightId[];       // mono, filter, wide
+export const DEFAULT_LIGHT: LightId;     // 'filter'
+```
+- mono: bandwidth 0 (one wavelength).
+- filter: 0.25, a typical filter (Roman's F087, F106, F129 and F158 are each about 25% wide).
+- wide: 0.73, like Roman's F146 (0.927–2.000 µm at 50% transmission, 1.073 µm wide around
+  1.464 µm), from NASA's Roman WFI technical page and IPAC's Roman parameter database.
+
 ### `config/parse.ts`
 ```ts
 export const LIMITS: {
@@ -92,13 +103,29 @@ export function approxOpenArea(config: TelescopeConfig): number;
 
 ### `physics/psf.ts`
 ```ts
-export const DEFAULT_PSF_OPTIONS: Required<PsfOptions>; // {pupilSize: 256, pad: 4, cropSize: 512, supersample: 4}
+export const DEFAULT_PSF_OPTIONS: Required<PsfOptions>; // {pupilSize: 256, pad: 4, cropSize: 512, supersample: 4, bandwidth: 0, bandSamples: 15}
+export const MAX_BANDWIDTH = 1.5;
+/** q = λ/λ0 at the midpoints of `samples` equal sub-bands of a flat band; [1] for bandwidth 0. */
+export function bandWavelengths(bandwidth: number, samples: number): number[];
 export function computePsf(config: TelescopeConfig, options?: PsfOptions): PsfResult;
 ```
 Steps: rasterize pupil → embed centred in an (pupilSize·pad)² zero array → fft2d →
 |F|² → fftshift → crop centred cropSize² → record enclosedFraction → normalise crop to sum 1.
 Optical axis at crop pixel (cropSize/2, cropSize/2). Must obey the raster convention so a strut
 at θ yields a spike at θ+90° in the displayed (row 0 = top) image.
+
+Broadband (`bandwidth` b > 0; a flat spectrum from λ0(1 − b/2) to λ0(1 + b/2)): the pupil is
+achromatic, so the PSF at λ = qλ0 is the λ0 PSF stretched by q, scaled by 1/q² to keep its energy.
+The λ0 PSF is computed once, over an internal crop of 2·⌈(cropSize/2)/q_min + 2⌉ pixels (capped at
+the FFT field; about ±101 λ/D for the page at 73%, ±73 λ/D at 25%), as a fraction of the total
+energy. Each wavelength's copy is resampled bilinearly into the output and the copies are averaged:
+for q ≥ 1 each output pixel reads the source at r/q, with each source pixel's interpolation weights
+normalised to sum to 1; for q < 1 each source pixel's energy is pushed to the four output pixels
+around r·q. Both keep each wavelength's energy exactly (plain 1/q² point sampling overcounts the
+core by up to 9%). The image is point-symmetric, so only the top half (of an odd grid centred on
+the axis) is resampled and the rest mirrored. enclosedFraction is the band-averaged energy inside
+the crop; pixelScale stays in λ0/D. bandwidth 0 takes the single-wavelength path unchanged
+(`tests/broadband.test.ts` pins its values).
 
 ### `physics/spikes.ts`
 ```ts
@@ -138,7 +165,7 @@ export class AliasSampler {
 
 ### `worker/protocol.ts`
 ```ts
-export interface PsfRequest { type: 'compute'; jobId: number; config: TelescopeConfig; options?: PsfOptions }
+export interface PsfRequest { type: 'compute'; jobId: number; config: TelescopeConfig; options?: PsfOptions } // options carry bandwidth and bandSamples
 export type PsfResponse =
   | { type: 'result'; jobId: number; result: PsfResult; ms: number }
   | { type: 'error'; jobId: number; message: string };
@@ -300,7 +327,7 @@ Primary (concave), Sensor) are positioned each frame from projected world points
 One static page: preamble, controls card (aperture diagram, spike-count badge, Hubble/Roman/
 JWST/Keck preset buttons, primary-mirror shape buttons, strut chip list with × remove, Add strut
 / Remove selected / Remove all, a log-scale width slider for the selected strut with Apply to
-all), then the views: the
+all, Light buttons), then the views: the
 sensor (SensorView canvas, Pause/Reset photons) beside the 3D scene (TelescopeScene, camera
 buttons). `main.ts` owns the state (`cfg: TelescopeConfig`, `selected` strut index, the preset
 the config still matches) and is the only module that touches the page DOM. Changing the mirror
@@ -311,6 +338,12 @@ The 3D scene ignores `cfg.aperture` and draws a round primary; its label says so
   the selected strut's width; with no struts it sets the width the next added strut gets
   (`lastStrutWidth`, which otherwise follows the selected strut). Changing a width keeps a preset
   lit only if the config still matches it.
+- Light (`light: LightId`, default 'filter'): sets `bandwidth` in the PSF options (15 wavelengths).
+  The PSF cache key is the config plus the bandwidth, so changing the light recomputes the image
+  and choosing the current light again does not.
+- Help: each control group's heading has a "?" button (`app/help.ts`) that toggles an inline
+  panel of explanation; only labels, values and the spike-count badge stay visible. The preset,
+  mirror and light panels describe the current selection and update with it.
 - Every edit goes through `setConfig` (sanitised): re-renders the controls, schedules a 3D
   update (coalesced to one `scene.setConfig` + `setHighlightedStrut` per animation frame),
   updates the sensor's pink edge ticks for the selected strut, and requests a PSF.
@@ -320,7 +353,7 @@ The 3D scene ignores `cfg.aperture` and draws a round primary; its label says so
 - Exposure: opens with 1,000 photons; rate `min(4e6, max(1000, N·ln 10))` per second;
   6 ms sampling budget per frame; stops at 2·10⁹. A new PSF re-exposes min(previous, 200,000)
   (paused: a static 2,000,000-photon exposure). PSF options `{pupilSize: 256, pad: 2,
-  cropSize: 256}`.
+  cropSize: 256, bandwidth, bandSamples: 15}`.
 - Pauses when the views leave the viewport or the tab is hidden; starts paused under
   `prefers-reduced-motion`. Page theme (auto/light/dark, saved in localStorage) is applied to
   the CSS and the 3D scene.
@@ -343,6 +376,15 @@ vanes (which run out to the tube, the unit circle; drawn true to width but at le
 or vane (pointer captured on the SVG) moves the vane so its rim end follows the pointer, in 0.5°
 steps; offset vanes (Roman) keep their offset. Handles are `role="slider"`: arrows turn by 1°
 (Shift 15°), Delete/Backspace removes. The editor only reports intents.
+
+### `app/help.ts`
+```ts
+/** Wire every `.help-btn[aria-controls]` under root to show/hide its panel. */
+export function setupHelp(root?: ParentNode): void;
+```
+Each "?" is a native button (Enter, Space, click and tap toggle it) with `aria-expanded` and
+`aria-controls` naming a `hidden` panel. Escape anywhere in the button's `.control-group` closes
+its open panel and returns focus to the button. The button is 22 px with a 36 px hit area.
 
 ### `app/lifecycle.ts`
 `watchVisibility`, `watchSize`, `watchMedia`, `mediaMatches`, `Debouncer`.
