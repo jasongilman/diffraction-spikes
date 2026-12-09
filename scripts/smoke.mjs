@@ -10,11 +10,12 @@
 // JWST gives 8 (6 without struts), the strut-width slider and Apply to all
 // work, a bare square mirror 4, a bare circle 0 and Keck 6, the Light buttons
 // recompute the image, and the "?" help buttons open and close by keyboard and
-// click and describe the current preset. Then the Phone camera tab: the URL
-// hash, the iris's spike counts at the Camera app's stops (12, 6, 0), the
+// click and describe the current preset. Then the Camera tab: the URL hash,
+// the iPhone iris's spike counts at the Camera app's stops (12, 6, 0), the
 // f-number slider, dragging the iris, its lights and help, the chart in place
-// of the 3D view, and the arrow keys between tabs; and that loading the page
-// at #camera opens that tab.
+// of the 3D view; the lens iris (even and odd blade counts, curved blades:
+// a glow at f/2.8, soft spikes at f/8) and back; the arrow keys between
+// tabs; and that loading the page at #camera opens that tab.
 // Saves a screenshot to --out (default: $TMPDIR/diffraction-spikes-smoke).
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -189,7 +190,7 @@ try {
   await page.waitForTimeout(2000);
   await page.screenshot({ path: join(outDir, 'page.png') });
 
-  // ---- Phone camera tab
+  // ---- Camera tab
   const camCount = () => page.textContent('#camera-spike-count');
   const fValue = () => page.textContent('#f-number-value');
   await page.click('#tab-camera');
@@ -246,6 +247,38 @@ try {
     check((await page.isVisible(`#${id}`)) && (await page.textContent(`#${id}`)).trim().length > 40, `camera help ${id} opens with text`);
     await b.click();
   }
+  // ---- The lens iris: blade count, straight and curved edges
+  const recomputes = async (action) => {
+    const before = await psfCount();
+    await action();
+    return page.waitForFunction((k) => window.__psfResults > k, before, { timeout: 10000 }).then(() => true, () => false);
+  };
+  check(await recomputes(() => page.click('[data-iris-model=lens]')), 'choosing the lens iris computes a new image');
+  check((await page.isVisible('#lens-controls')) && (await fValue()) === 'f/4.00' && (await camCount()) === '6', 'the lens iris opens at f/4 with 6 blades and 6 spikes');
+  check((await page.locator('#stops [data-stop]').count()) === 5, 'the lens iris has its own stops, f/2 to f/8');
+  check((await page.isVisible('[data-iris=lens]')) && !(await page.isVisible('#panel-camera .intro [data-iris=iphone18]')), 'the intro explains the lens iris');
+  for (const [n, spikes] of [['7', '14'], ['5', '10'], ['12', '12'], ['9', '18']]) {
+    const done = await recomputes(() => page.locator('#blade-count').fill(n));
+    check(done && (await camCount()) === spikes, `${n} straight blades make ${spikes} spikes`);
+  }
+  check((await page.locator('.iris-editor .blade').count()) === 9 && (await page.locator('.iris-editor .fixed-pin').count()) === 9, 'the iris draws 9 blades and their 9 pivots');
+  check((await page.locator('.iris-editor .edge').count()) === 9, 'the iris draws the opening’s 9 edges');
+  check(await recomputes(() => page.click('[data-blade-edges=curved]')), 'curved blades compute a new image');
+  await page.click('[data-stop="2.8"]');
+  check((await camCount()) === '0', '9 curved blades at f/2.8 make a glow, not spikes');
+  await page.click('[data-stop="8"]');
+  check((await camCount()) === '18', '9 curved blades at f/8 make 18 soft spikes');
+  check((await page.textContent('#chart-host .chart-legend')).includes('Curved'), 'the chart shows the curved edges');
+  check((await page.locator('#chart-host .series').count()) === 2, 'the chart draws one series in each panel for the lens iris');
+  await page.click('[data-blade-edges=straight]');
+  await page.locator('#blade-count').fill('7');
+  await page.click('[data-stop="4"]');
+  await page.evaluate(() => document.querySelector('.views')?.scrollIntoView());
+  await page.waitForTimeout(2500);
+  await page.screenshot({ path: join(outDir, 'lens.png'), fullPage: true });
+  check(await recomputes(() => page.click('[data-iris-model=iphone18]')), 'back to the iPhone computes a new image');
+  check((await fValue()) === 'f/1.80' && (await camCount()) === '12' && !(await page.isVisible('#lens-controls')), 'the iPhone iris opens again at f/1.8 with 12 spikes');
+
   await page.evaluate(() => document.querySelector('.views')?.scrollIntoView());
   await page.waitForTimeout(2500);
   await page.screenshot({ path: join(outDir, 'camera.png'), fullPage: true });
@@ -265,7 +298,7 @@ try {
   await new Promise((r) => server.httpServer.close(r));
 }
 
-console.log(`screenshots: ${join(outDir, 'page.png')}, ${join(outDir, 'camera.png')}`);
+console.log(`screenshots: ${join(outDir, 'page.png')}, ${join(outDir, 'camera.png')}, ${join(outDir, 'lens.png')}`);
 if (failures.length) {
   console.error(`${failures.length} check(s) failed`);
   process.exit(1);

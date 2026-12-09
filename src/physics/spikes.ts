@@ -1,6 +1,6 @@
 import type { Strut, TelescopeConfig } from '../config/types';
 import { apertureEdgeDirections, apertureSampler } from './aperture';
-import { irisOpening, irisSpikeGroups } from './iris';
+import { irisFor } from './irisModels';
 import { pointInStrut } from './pupil';
 
 /**
@@ -18,7 +18,7 @@ import { pointInStrut } from './pupil';
  *
  * A camera iris (config.iris) has no struts: its directions are those of its
  * opening's straight edges, long enough to make a visible spike (see
- * irisSpikeGroups), and count as the mirror's.
+ * Iris.spikeGroups), and count as the mirror's.
  */
 
 const mod = (a: number, m: number) => ((a % m) + m) % m;
@@ -95,7 +95,8 @@ export interface SpikeDirection {
 export function spikeDirections(input: SpikeInput, tolDeg = 0.5): SpikeDirection[] {
   const config = toConfig(input);
   if (config.iris) {
-    return irisSpikeGroups(irisOpening(config.iris.rotor)).map((g) => ({ angle: g.angle, mirror: true, struts: [] }));
+    const iris = irisFor(config.iris);
+    return iris.spikeGroups(iris.opening(config.iris.rotor)).map((g) => ({ angle: g.angle, mirror: true, struts: [] }));
   }
   const visible = new Set(visibleStruts(config, tolDeg));
   const items: { d: number; strut: number }[] = [

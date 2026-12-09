@@ -52,7 +52,7 @@ export const LIMITS: {
 };
 export function expandPairs(spec: PairsSpec): Strut[];
 export function normalizeAngle(deg: number): number;          // to [0, 360)
-export function sanitizeConfig(c: Partial<TelescopeConfig>): TelescopeConfig; // clamp, drop bad, max 12; aperture kept only if a known non-circle id; a valid iris {model: 'iphone18', rotor} is kept (rotor clamped) with obstruction 0 and no struts
+export function sanitizeConfig(c: Partial<TelescopeConfig>): TelescopeConfig; // clamp, drop bad, max 12; aperture kept only if a known non-circle id; a valid iris ({model: 'iphone18', rotor} or {model: 'lens', blades, curved, rotor}; see irisModels.sanitizeIris) is kept (rotor clamped, blades 3–12) with obstruction 0 and no struts
 /** Parse the JSON in a `struts` attribute: either Strut[] or {aperture?, obstruction?, struts}. Throws a readable Error on bad input. */
 export function parseStrutsAttribute(json: string): Partial<TelescopeConfig>;
 ```
@@ -107,30 +107,79 @@ segment's edge if not. Outline and segment edges share one set of directions.
 
 ### `physics/iris.ts`
 ```ts
-export const IRIS_LIMITS: { rotorOpen: -23.3; rotorClosed: -16.243 };  // ring angle, degrees: f/1.48 … f/4
-export const IRIS_CAMERA;                                                  // = IPHONE18_CAMERA
-export function clampRotor(rotor: number): number;
-export function irisBlades(rotor: number): Blade[];      // { pose: {pivot, fixedPin}, outer, holes }, page coordinates
-export function irisOpening(rotor: number): Opening;     // { vertices (CCW), edges: (arc | straight {blade, edge, kind, from, to, length, dir})[], area }
-export function irisFNumber(rotor: number): number;      // 1.48·sqrt(π / area)
-export function irisRotorForF(N: number): number;        // inverse (table every 0.05°, refined); N ≤ 1.48 → rotorOpen
-export function irisTable(): readonly [rotor, N][];      // every 0.05° across the travel
-export function irisFRange(): [number, number];          // [1.48, ≈4]
-export function irisSpikeGroups(o: Opening): { angle; length; strength; kind }[]; // edge directions [0,180) that make spikes
-export function irisEdgeLength(o: Opening, kind: EdgeKind): number;               // EdgeKind = 'long' | 'nub' | 'tip' | 'other'
+export type EdgeKind = 'long' | 'nub' | 'tip' | 'side' | 'other';
+export interface Blade { pins: {at: Pt; kind: 'ring' | 'fixed'}[]; outer: Pt[]; kinds: EdgeKind[]; holes: Pt[][] } // page coordinates; kinds[i] for edge outer[i]→outer[i+1]
+export interface IrisMechanism {        // one design: where its blades are at each setting of its control angle ("rotor")
+  key; bladeCount; rotorOpen; rotorClosed; tableStep;
+  camera: { fullOpenF; stops; stopDiameterMm };
+  diagram: { view; plateR; ringIn; ringOut; pinNames; description };
+  edgeKinds: { kind; name; legend }[];  // kinds that make spikes, in display order
+  curvedKinds: EdgeKind[];              // kinds traced as facets of a curve (one curved edge per blade)
+  blades(rotor): Blade[]; ringAngle(rotor): number;
+}
+export function computeOpening(blades: Blade[]): Opening; // { vertices (CCW), edges: (arc | straight {blade, edge, kind, from, to, length, dir})[], area }
+export const MAX_FAN_COVER = 1;
+export class Iris {                      // a mechanism plus what the page needs from it, cached per rotor
+  constructor(mech: IrisMechanism);
+  camera; rotorOpen; rotorClosed;
+  clampRotor(r); blades(r); opening(r): Opening;
+  fNumber(r): number;                    // N_open·sqrt(π / area)
+  table(): readonly [rotor, N][];        // every tableStep across the travel
+  fRange(): [number, number];
+  rotorForF(N): number;                  // inverse (table, then two secant steps); N ≤ N_open → rotorOpen
+  spikeGroups(o: Opening): { angle; length; strength; kind; fan }[]; // edge directions [0,180) that make spikes
+  fanCover(o: Opening): number;          // widest curved edge's fan / the gap between spikes
+}
+export function irisEdgeLength(o: Opening, kind: EdgeKind): number;
 ```
 Coordinates: the page's pupil convention, with the iris seen from **behind** the lens (looking
-out, as the photo is oriented): traced (x, y) → (−x, −y). So a spike is perpendicular to its edge
-on screen and the PSF matches an upright portrait photo. Blade k's ring pin is at radius 2.06,
-angle ψ + rotor (ψ = orientation + k·60°, as traced); its fixed pin at radius 1.587, angle ψ; the
-blade's pose puts its pivot hole on the ring pin and its big slot's centre-line circle through
-the fixed pin. The opening: 2,048 rays from the axis, each labelled with the first blade edge it
-meets inside the stop (or the stop); each run of equal labels is one edge, corners are exact line
-intersections (or line–circle where an edge meets the stop), arcs sampled every 2°. Cached per
-ring angle. Spike groups: straight edges merged within 4° (mod 180°), leaving out the rounded
-tip's facets (a curve: a faint fan) and a whole kind (long or nub) whose total length is under 5%
-of the other's, so the count is always 0, 6 or 12. The blades' holes never come within 1.19 of
-the axis, so only the outlines block light.
+out, as the photo is oriented), so a spike is perpendicular to its edge on screen. The opening:
+2,048 rays from the axis, each labelled with the first blade edge it meets inside the stop (or
+the stop); each segment is only tested against the rays between its ends. Each run of equal labels
+is one edge, corners are exact line intersections (or line–circle where an edge meets the stop),
+arcs sampled every 2°. This assumes the blades cover the whole stop outside the opening (tests
+check it for every lens design). Spike groups: straight edges merged within 4° (mod 180°), leaving
+out the iPhone's rounded tip's facets (a faint fan). A run of curved facets from one blade is one
+curved edge, whose fan is the angle it turns through; a kind of edge whose fan is at least the gap
+between neighbouring spikes (180° / number of directions) makes no spikes: the fans overlap into a
+glow. A whole kind in `edgeKinds` whose total length is under 5% of the longest kind's makes no
+spikes either (so the iPhone's count is always 0, 6 or 12); other groups under 5% of the longest
+are left out.
+
+### `physics/iphone18Iris.ts`
+```ts
+export const IPHONE18_IRIS: IrisMechanism; // key 'iphone18', rotor = ring angle -23.3 (f/1.48) … -16.243 (f/4), tableStep 0.05°
+```
+Blade k's ring pin is at radius 2.06, angle ψ + rotor (ψ = orientation + k·60°, as traced); its
+fixed pin at radius 1.587, angle ψ; the blade's pose puts its pivot hole on the ring pin and its
+big slot's centre-line circle through the fixed pin. Traced (x, y) → page (−x, −y). Edge kinds:
+long (edge 0), nub (38), tip (26–37), other. The blades' holes never come within 1.19 of the axis,
+so only the outlines block light.
+
+### `physics/lensIris.ts`
+```ts
+export const LENS_BLADES: { min: 3; max: 12 };
+export const LENS_CAMERA: { fullOpenF: 2; stops: [2, 2.8, 4, 5.6, 8]; stopDiameterMm: 25 }; // a generic 50 mm f/2
+export function lensIris(blades: number, curved: boolean): IrisMechanism; // key 'lens:N:straight|curved'
+```
+A parametric iris, not traced from any lens. Blade k pivots on a pin fixed to the plate at radius
+2.2, angle 90° + k·360°/N; its swing about the pivot (the rotor, degrees) runs from 0 (the full
+stop, every blade clear) to the swing that gives f/8 (found by bisection on the area). A drive pin
+on each blade rides in a slot of the ring, whose angle is the drive pin's polar angle. Straight
+edge: at the full stop, the line n·x = 1.05 with n 40° from the pivot's direction; it is as long as
+the opening ever needs, and the blade is the wedge beyond it, its sides parallel to the
+neighbouring blades' edges (+0.15), clipped by a circle of radius 2.42, and widened on the pivot
+side to hold the pivot. Curved edge: an arc of radius 1.03, centred on the axis at the full stop
+(so the opening is a circle there), in 1° facets; the blade is a crescent outside the arc's
+circle, reaching round to its pivot. Every blade lies beyond its own working edge, so no blade
+reaches into the opening, and the opening is bounded only by working edges (kind 'side').
+
+### `physics/irisModels.ts`
+```ts
+export function irisFor(config: IrisConfig): Iris;    // built once per design (the rotor is not part of the key)
+export const IPHONE18: Iris;
+export function sanitizeIris(raw: unknown): IrisConfig | null; // rotor clamped, blades rounded and clamped to 3–12, curved must be true
+```
 
 ### `physics/polygonRaster.ts`
 ```ts
@@ -197,7 +246,7 @@ export function spikeAngles(input: SpikeInput, tolDeg?: number): number[];
 A vane hidden entirely under a wider vane of another direction leaves the pupil (and the PSF)
 unchanged, so it does not count; visibility is tested on a grid of sample points across and
 along each vane between the obstruction and the rim, inside the mirror.
-With `config.iris`, `spikeDirections` returns the iris's `irisSpikeGroups` (as mirror directions,
+With `config.iris`, `spikeDirections` returns the iris's `Iris.spikeGroups` (as mirror directions,
 no struts) and `visibleStruts` returns [].
 
 ### `physics/sampler.ts`
@@ -276,7 +325,7 @@ export class SensorView {
   markerColor: string;
   markerColors: string[];             // per-marker colours (markerColor where absent)
   scaleUnit: string;                  // scale bar unit, default 'λ/D' (the camera tab: 'µm')
-  scalePerLambdaOverD: number;        // unit per λ/D, default 1 (the camera tab: 0.55 µm × 1.48)
+  scalePerLambdaOverD: number;        // unit per λ/D, default 1 (the camera tab: 0.55 µm × the iris's full-stop f-number)
   /** Draw to the canvas (canvas backing store is the PSF crop size; CSS scales it). */
   render(): void;
 }
@@ -381,7 +430,7 @@ Primary (concave), Sensor) are positioned each frame from projected world points
 ## app/ and the page
 
 ### Tabs
-Two ARIA tabs above the content, **Telescopes** (`#panel-telescope`) and **Phone camera**
+Two ARIA tabs above the content, **Telescopes** (`#panel-telescope`) and **Camera**
 (`#panel-camera`); arrows, Home and End move between them, and the camera tab sets the URL hash
 `#camera` (`#cameras` also opens it). Each panel holds its own intro and controls card; the views
 below are shared: the sensor serves both, the 3D figure (`#view-3d`) shows on the telescope tab
@@ -389,7 +438,8 @@ and the chart figure (`#view-chart`) on the camera tab, and the footer swaps its
 keeps one PSF pipeline: `activeConfig()` and `activeLight()` give the tab's geometry and light,
 so switching tabs requests that tab's PSF, and a result that lands after the tab changed is dropped, never drawn; the 3D scene stops while the camera tab shows (it is
 not resized to nothing while hidden). On the camera tab the sensor's scale bar reads µm
-(`scalePerLambdaOverD` = 0.55 × 1.48) and its edge ticks mark every spike, coloured by kind.
+(`scalePerLambdaOverD` = 0.55 × the iris's full-stop f-number, set again when the iris changes)
+and its edge ticks mark every spike, coloured by kind.
 
 ### `index.html` + `src/main.ts`
 One static page: preamble, controls card (aperture diagram, spike-count badge, Hubble/Roman/
@@ -447,48 +497,61 @@ steps; offset vanes (Roman) keep their offset. Handles are `role="slider"`: arro
 
 ### `app/cameraTab.ts`
 ```ts
-export const EDGE_TICK_COLORS: { long: '#338ced'; nub: '#e76624' };  // sensor ticks (the sensor is always dark)
+export const EDGE_TICK_COLORS: { long: '#338ced'; nub: '#e76624'; side: '#338ced' };  // sensor ticks (the sensor is always dark)
 export class CameraTab {
   constructor(onChange: (what: 'iris' | 'light') => void);
-  rotor: number;                       // ring angle; opens at f/1.8
+  model: 'iphone18' | 'lens'; blades: number; curved: boolean;
+  iris: Iris;                          // irisFor(the current design)
+  rotor: number;                       // the iris's control angle
   light: LightId;                      // 'laser' | 'green' | 'white' (default)
-  config(): TelescopeConfig;           // { iris: { model: 'iphone18', rotor }, obstruction: 0, struts: [] }
+  config(): TelescopeConfig;           // { iris: IrisConfig, obstruction: 0, struts: [] }
+  setIris(model, blades, curved): void;
   markers(): { angles: number[]; colors: string[] };
+  markerLegend(): string;
   spikeCount(): number;
-  setChartShown(shown: boolean): void; // the chart is built (about 0.2 s of openings) the first time
+  setChartShown(shown: boolean): void; // the chart is built (a few hundred openings) the first time it shows a design
   render(): void;
 }
 ```
-Owns the camera tab's state and controls: the iris diagram, the f-number slider (200 positions
-evenly in log f-number; a drag snaps to a Camera app stop within 2 positions, a one-position
-arrow-key move never does), the stop buttons, the light buttons and the badge ("= 2 × k
-directions: … edges, opposite ones parallel", and how much edge the weaker kind has).
+Owns the camera tab's state and controls: the iris buttons (iPhone 18 Pro, Lens iris), the lens
+iris's blade-count slider (3–12) and Straight/Curved edges buttons, the iris diagram, the
+f-number slider (200 positions evenly in log f-number; a drag snaps to a marked stop within 2
+positions, a one-position arrow-key move never does), the stop buttons (built per design from
+`camera.stops`), the light buttons and the badge ("= 2 × k directions: … edges, opposite ones
+parallel" or "no two parallel", how much edge the iPhone's weaker kind has, how wide a curved
+edge's fan is). The iPhone opens at f/1.8, a lens iris at f/4; changing the blade count or edges
+keeps the f-number. Elements with `data-iris="iphone18|lens"` (intro, help, footer) show for
+their design only; the diagram's key and the chart's caption are written per design.
 
 ### `app/irisEditor.ts`
 ```ts
 export class IrisEditor {
   constructor(cb: { onRotor(rotor: number): void; onDrag?(dragging: boolean): void });
   readonly element: SVGSVGElement;
-  render(rotor: number): void;
+  render(iris: Iris, rotor: number): void;   // rebuilds the plate, ring and blade paths when the design changes
 }
 ```
-SVG of the whole mechanism from behind the lens (±2.45 stop radii): the base plate with the round
-stop, the ring (ticks every 10°, turned to ring pin 0's polar angle, so it visibly turns its 7°),
-the six blades (outline with holes, even-odd, translucent so overlaps and slots show; blade 0
-outlined to follow), the opening's long (blue) and nub (orange) edges, then the ring pins and the
-fixed pins on top. An HTML key below it (index.html) names the pins and the outlined blade. A drag
-anywhere (pointer captured) changes the opening's equivalent radius 1.48/N by the pointer's change
-in distance from the centre, so the edge follows it.
+SVG of the whole mechanism from behind the lens (±`diagram.view` stop radii): the base plate
+with the round stop, the ring (ticks every 10°, turned to `ringAngle(rotor)`, so it visibly
+turns), the blades (outline with holes, even-odd, translucent so overlaps and slots show; clipped
+to the plate; blade 0 outlined to follow), the opening's edges of each spike-making kind in its
+colour, then the pins on top. The key below it is written from `diagram.pinNames`. A drag
+anywhere (pointer captured) changes the opening's equivalent radius N_open/N by the pointer's
+change in distance from the centre, so the edge follows it.
 
 ### `app/irisChart.ts`
 ```ts
-export class IrisChart { readonly element: HTMLDivElement; render(rotor: number): void; }
+export class IrisChart { readonly element: HTMLDivElement; render(iris: Iris, rotor: number): void; }
 ```
-Two SVG charts sharing a log f-number axis (ticks at the Camera app's stops): the total length of
-the long and of the nub edges (mm), with the spike count across the range above it, and the
-direction of one spike of each kind in [95°, 155°). Legend, direct labels, a line and dots at the
-current f-number, a hover hairline with a tooltip, and a table of values at seven f-numbers.
-Colours `--edge-long` and `--edge-nub` (validated as a categorical pair in light and dark).
+Two SVG charts sharing a log f-number axis (ticks at the design's stops). Top: the total length of
+each spike-making kind of edge (mm, axis fitted to the design), with the spike count across the
+range above it. Bottom, for straight edges: the direction of one spike of each kind (unwrapped
+along the range; the others repeat every 360°/N for an even number of blades, 180°/N for an
+odd); for curved edges: the widest fan as a share of the gap between spikes (0–200%, with a line
+at 100%, where the fans meet). Legend, direct labels (with more than one kind), a line and dots at
+the current f-number, a hover hairline with a tooltip, and a table of values at the stops and the
+geometric means between them. Colours `--edge-long` and `--edge-nub` (validated as a categorical
+pair in light and dark); a lens iris's edges use `--edge-long`.
 
 ### `app/help.ts`
 ```ts
