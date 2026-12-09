@@ -394,9 +394,17 @@ function requestPsf(): void {
   psfInFlight = true;
   const key = psfRequestKey();
   $('psf-status').textContent = 'Computing…';
+  const forTab = tab;
   client.compute(activeConfig(), psfOptions()).then(
     (psf) => {
       psfInFlight = false;
+      // Computed for the other tab (switched, or loaded at #camera, while it
+      // was computing): never show it; compute this tab's instead. (Within a
+      // tab an out-of-date result is shown, so a drag updates as it goes.)
+      if (forTab !== tab) {
+        requestPsf();
+        return;
+      }
       const previous = sensor.photonCount;
       sensor.setPsf(psf);
       psfKey = key;

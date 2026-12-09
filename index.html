@@ -194,9 +194,10 @@
       <h2 id="camera-controls-title" class="vh">Iris</h2>
       <div class="editor-box" id="iris-host"></div>
       <div class="controls-side">
-        <div class="badge" role="status" aria-live="polite" aria-atomic="true">
+        <div class="badge">
           Expected spikes: <strong id="camera-spike-count">12</strong> <span id="camera-spike-explain" class="explain"></span>
         </div>
+        <span class="vh" role="status" aria-live="polite" aria-atomic="true" id="camera-spike-status"></span>
         <div class="control-group">
           <div class="group-head">
             <h3 id="aperture-title">Aperture</h3>
@@ -206,8 +207,9 @@
             <p>
               The blades are traced from iFixit’s microscope photo of one blade, and their motion from
               iFixit’s animation of the iris: each blade turns on a pin in a ring that rotates, while a
-              curved slot in the blade slides on a fixed pin. The scale comes from a 2 mm screw in the
-              photo and agrees with the 4.6 mm opening at f/1.48 to a few percent.
+              curved slot in the blade slides on a fixed pin. The blade scale is set so that each
+              blade’s two inner edges are equal at f/1.8, as in a photo at f/1.8 with 12 even spikes;
+              that is within 2.4% of the scale a 2 mm screw in the photo gives.
             </p>
             <p>
               Estimated: where the shape changes (12-sided from about f/1.53, a hexagon from about

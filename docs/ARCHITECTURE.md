@@ -387,7 +387,7 @@ Two ARIA tabs above the content, **Telescopes** (`#panel-telescope`) and **Phone
 below are shared: the sensor serves both, the 3D figure (`#view-3d`) shows on the telescope tab
 and the chart figure (`#view-chart`) on the camera tab, and the footer swaps its notes. `main.ts`
 keeps one PSF pipeline: `activeConfig()` and `activeLight()` give the tab's geometry and light,
-so switching tabs requests that tab's PSF; the 3D scene stops while the camera tab shows (it is
+so switching tabs requests that tab's PSF, and a result that lands after the tab changed is dropped, never drawn; the 3D scene stops while the camera tab shows (it is
 not resized to nothing while hidden). On the camera tab the sensor's scale bar reads µm
 (`scalePerLambdaOverD` = 0.55 × 1.48) and its edge ticks mark every spike, coloured by kind.
 

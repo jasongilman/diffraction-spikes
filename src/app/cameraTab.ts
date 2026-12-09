@@ -133,6 +133,12 @@ export class CameraTab {
     const groups = irisSpikeGroups(irisOpening(this.rotor));
     $('camera-spike-count').textContent = String(2 * groups.length);
     $('camera-spike-explain').textContent = this.explain(groups);
+    // Announce only when the count or the kinds of edge making it change,
+    // not the percentage that changes on every slider step.
+    const kinds = [...new Set(groups.map((g) => g.kind))].sort().join(' and ');
+    const status = groups.length ? `${2 * groups.length} spikes, from the ${kinds} edges` : 'No spikes: the opening is round';
+    const live = $('camera-spike-status');
+    if (live.textContent !== status) live.textContent = status;
 
     for (const b of document.querySelectorAll<HTMLButtonElement>('[data-camera-light]')) {
       b.setAttribute('aria-pressed', String(b.dataset.cameraLight === this.light));
