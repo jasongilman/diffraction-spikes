@@ -46,7 +46,10 @@ bundled in.
 The second tab shows the same physics in the iPhone 18 Pro's main camera, whose lens has a
 mechanical iris: six blades that close the opening from f/1.48 to f/4.
 
-- **Controls:** a diagram of the iris (seen from behind the lens; see below). Drag anywhere on it
+- **Controls:** a diagram of the whole iris mechanism (seen from behind the lens; see below): the
+  base plate and its round stop, the ring that turns (only 7° from f/1.48 to f/4) carrying six
+  pins, and the six blades, each swinging on a ring pin while the big curved slot in it slides
+  along a pin fixed to the plate; one blade is outlined to follow. Drag anywhere on it
   toward the centre to close the iris, outward to open it: the opening's edge follows the
   pointer. The **f-number** slider (log scale; a drag snaps to the Camera app's stops, the arrow
   keys step about 1/70 stop) and the **f/1.48**, **f/1.8**, **f/2.8** and **f/4** buttons do the

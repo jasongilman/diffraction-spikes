@@ -210,10 +210,17 @@ try {
     check(done, `f/${stop} computes a new image`);
   }
   check((await page.locator('.iris-editor .edge').count()) === 12, 'the iris draws 12 straight edges at f/1.8');
+  check((await page.locator('.iris-editor .ring-pin').count()) === 6 && (await page.locator('.iris-editor .fixed-pin').count()) === 6, 'the iris draws its 6 ring pins and 6 fixed pins');
+  const ringAt = () => page.getAttribute('.iris-editor .ring', 'transform');
+  const ring18 = await ringAt();
+  await page.click('[data-stop="4"]');
+  check((await ringAt()) !== ring18, `closing the iris turns the ring (${ring18} → ${await ringAt()})`);
+  await page.click('[data-stop="1.8"]');
   await page.focus('#f-number');
   await page.keyboard.press('ArrowRight');
   check((await fValue()) !== 'f/1.80', `an arrow key steps the f-number (f/1.80 → ${await fValue()})`);
   await page.click('[data-stop="1.8"]');
+  await page.locator('.iris-editor').scrollIntoViewIfNeeded();
   const ib = await page.locator('.iris-editor').boundingBox();
   const icx = ib.x + ib.width / 2;
   const icy = ib.y + ib.height / 2;

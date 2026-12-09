@@ -192,7 +192,14 @@
 
     <section class="card controls controls-camera" aria-labelledby="camera-controls-title">
       <h2 id="camera-controls-title" class="vh">Iris</h2>
-      <div class="editor-box" id="iris-host"></div>
+      <div class="editor-box">
+        <div id="iris-host"></div>
+        <ul class="iris-key" aria-label="Key to the iris diagram">
+          <li><span class="sym ring-pin"></span>Pin on the turning ring</li>
+          <li><span class="sym fixed-pin"></span>Fixed pin, in a blade’s slot</li>
+          <li><span class="sym follow"></span>One blade, to follow</li>
+        </ul>
+      </div>
       <div class="controls-side">
         <div class="badge">
           Expected spikes: <strong id="camera-spike-count">12</strong> <span id="camera-spike-explain" class="explain"></span>

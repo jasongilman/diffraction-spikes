@@ -21,8 +21,11 @@
   /* Camera tab: the iris's two kinds of edge (validated categorical pair). */
   --edge-long: #257de0;
   --edge-nub: #f47230;
-  --blade: #3d434d;
-  --plate: #8d95a3;
+  --blade: #2f343c;
+  --blade-edge: #e9ecf1;
+  --plate: #c3c9d3;
+  --ring: #d9b98f;
+  --ring-tick: #6b4a1f;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -47,8 +50,11 @@
     --vane: #1b1f27;
     --edge-long: #338ced;
     --edge-nub: #e76624;
-    --blade: #2b3038;
-    --plate: #4a515c;
+    --blade: #0e1014;
+    --blade-edge: #7b8494;
+    --plate: #3a414c;
+    --ring: #6e5636;
+    --ring-tick: #e8c999;
     color-scheme: dark;
   }
 }
@@ -73,8 +79,11 @@
   --vane: #1b1f27;
   --edge-long: #338ced;
   --edge-nub: #e76624;
-  --blade: #2b3038;
-  --plate: #4a515c;
+  --blade: #0e1014;
+  --blade-edge: #7b8494;
+  --plate: #3a414c;
+  --ring: #6e5636;
+  --ring-tick: #e8c999;
   color-scheme: dark;
 }
 
@@ -247,24 +256,33 @@ body {
 .tab[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--accent); }
 
 /* ---- camera tab: iris diagram (SVG) and aperture control */
-.controls-camera { grid-template-columns: minmax(220px, 340px) 1fr; }
+.controls-camera { grid-template-columns: minmax(260px, 460px) 1fr; }
 .iris-editor { display: block; width: 100%; height: auto; aspect-ratio: 1; touch-action: none; user-select: none; cursor: grab; }
 .iris-editor.dragging { cursor: grabbing; }
-.iris-editor .plate { fill: var(--plate); }
+.iris-editor .plate { fill: var(--plate); stroke: var(--control-border); stroke-width: 0.012; }
 .iris-editor .aperture { fill: var(--aperture); }
-.iris-editor .blade { fill: var(--blade); fill-opacity: 0.88; stroke: var(--card); stroke-width: 0.008; stroke-linejoin: round; }
-.iris-editor .pin { fill: var(--card); stroke: var(--blade); stroke-width: 0.012; }
-.iris-editor .stop { fill: none; stroke: var(--control-border); stroke-width: 0.01; stroke-dasharray: 0.03 0.03; }
+.iris-editor .ring-band { fill: none; stroke: var(--ring); }
+.iris-editor .ring-tick { stroke: var(--ring-tick); stroke-width: 0.018; }
+.iris-editor .blade { fill: var(--blade); fill-opacity: 0.62; stroke: var(--blade-edge); stroke-width: 0.01; stroke-linejoin: round; }
+.iris-editor .blade.follow { stroke: var(--fg); stroke-width: 0.022; }
+.iris-editor .pin { stroke-width: 0.016; }
+.iris-editor .ring-pin { fill: var(--ring); stroke: var(--ring-tick); }
+.iris-editor .fixed-pin { fill: var(--fg); stroke: var(--card); }
+.iris-editor .stop { fill: none; stroke: var(--control-border); stroke-width: 0.012; stroke-dasharray: 0.04 0.04; }
 .iris-editor .opening { fill: none; stroke: none; }
-.iris-editor .edge { stroke-width: 0.03; stroke-linecap: round; }
+.iris-editor .edge { stroke-width: 0.045; stroke-linecap: round; }
 .iris-editor .edge.long { stroke: var(--edge-long); }
 .iris-editor .edge.nub { stroke: var(--edge-nub); }
-.iris-editor .rim { fill: none; stroke: var(--control-border); stroke-width: 0.012; }
 .iris-editor .f-label {
-  font-size: 0.11px; font-weight: 700; fill: var(--fg);
-  paint-order: stroke; stroke: var(--card); stroke-width: 0.03px;
+  font-size: 0.2px; font-weight: 700; fill: var(--fg);
   font-variant-numeric: tabular-nums;
 }
+.iris-key { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 14px; margin: 6px 0 0; padding: 0; list-style: none; font-size: 0.8em; color: var(--muted); }
+.iris-key li { display: inline-flex; align-items: center; gap: 5px; }
+.iris-key .sym { display: inline-block; width: 11px; height: 11px; border-radius: 50%; box-sizing: border-box; }
+.iris-key .sym.ring-pin { background: var(--ring); border: 2px solid var(--ring-tick); }
+.iris-key .sym.fixed-pin { background: var(--fg); }
+.iris-key .sym.follow { border-radius: 2px; border: 2px solid var(--fg); background: color-mix(in srgb, var(--blade) 62%, transparent); }
 .f-control { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 4px 0 10px; }
 .f-control label { font-size: 0.9em; }
 .f-control input { flex: 1 1 160px; min-width: 120px; accent-color: var(--accent); }

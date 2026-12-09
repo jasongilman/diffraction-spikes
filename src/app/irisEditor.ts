@@ -1,16 +1,27 @@
 /**
- * Interactive iris diagram for the camera tab: the six blades of the iPhone 18
- * Pro's iris over the round stop, seen from behind the lens (as the photo is
- * oriented; see physics/iris.ts). Drag anywhere on it toward the centre to
- * close the iris, outward to open it: the opening's edge follows the pointer
- * radially. The editor only reports intents; the app owns the ring angle and
- * calls render() with it. Keyboard users have the f-number slider beside it.
+ * Interactive iris diagram for the camera tab: the whole mechanism of the
+ * iPhone 18 Pro's iris, seen from behind the lens (as the photo is oriented;
+ * see physics/iris.ts). The base plate with its round stop and six fixed
+ * pins; the ring that turns, carrying six pins; and the six blades, each
+ * pivoting on a ring pin while its big curved slot slides along a fixed pin.
+ * Ticks on the ring show it turning (only 7° from f/1.48 to f/4), and one
+ * blade is outlined so its swing is easy to follow.
+ *
+ * Drag anywhere on it toward the centre to close the iris, outward to open
+ * it: the opening's edge follows the pointer radially. The editor only
+ * reports intents; the app owns the ring angle and calls render() with it.
+ * Keyboard users have the f-number slider beside it.
  */
 import { IRIS_CAMERA, IRIS_LIMITS, irisBlades, irisFNumber, irisOpening, irisRotorForF, type Pt } from '../physics/iris';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-/** Half-width of the view, in stop radii: the stop and the blades swinging in from outside it. */
-const VIEW = 1.32;
+/** Half-width of the view, in stop radii: the whole blades reach 2.27 from the axis. */
+const VIEW = 2.45;
+/** The base plate and the turning ring (stop radii); the ring pins sit at 2.06. */
+const PLATE_R = 2.4;
+const RING_IN = 1.93;
+const RING_OUT = 2.2;
+const PIN_R = 0.055;
 
 export interface IrisEditorCallbacks {
   /** The iris should move to ring angle `rotor`. */
@@ -34,6 +45,7 @@ export class IrisEditor {
   private readonly bladeLayer: SVGGElement;
   private readonly bladePaths: SVGPathElement[] = [];
   private readonly pinLayer: SVGGElement;
+  private readonly ring: SVGGElement;
   private readonly openingPath: SVGPathElement;
   private readonly edgeLayer: SVGGElement;
   private readonly label: SVGTextElement;
@@ -44,26 +56,52 @@ export class IrisEditor {
     const v = VIEW;
     const root = svg('svg', { viewBox: `${-v} ${-v} ${2 * v} ${2 * v}`, class: 'iris-editor' });
     root.setAttribute('role', 'img');
-    const defs = svg('defs');
-    const clip = svg('clipPath', { id: 'iris-view-clip' });
-    clip.append(svg('circle', { r: v - 0.02 }));
-    defs.append(clip);
 
-    const content = svg('g', { 'clip-path': 'url(#iris-view-clip)' });
-    // The plate around the stop, then the light the stop lets through.
-    content.append(svg('circle', { class: 'plate', r: v }), svg('circle', { class: 'aperture', r: 1 }));
+    // Back to front: the base plate with the round stop (the light it lets
+    // through), the turning ring, the blades (their slots are holes, so the
+    // plate shows through), then the pins that pass through the blades.
+    const plate = svg('path', {
+      class: 'plate',
+      'fill-rule': 'evenodd',
+      d: `M${PLATE_R} 0A${PLATE_R} ${PLATE_R} 0 1 0 ${-PLATE_R} 0A${PLATE_R} ${PLATE_R} 0 1 0 ${PLATE_R} 0ZM1 0A1 1 0 1 0 -1 0A1 1 0 1 0 1 0Z`,
+    });
+    this.ring = svg('g', { class: 'ring' });
+    const rm = (RING_IN + RING_OUT) / 2;
+    this.ring.append(svg('circle', { class: 'ring-band', r: rm, 'stroke-width': RING_OUT - RING_IN }));
+    for (let k = 0; k < 36; k++) {
+      const a = (k * 10 * Math.PI) / 180;
+      const len = k % 3 === 0 ? 0.11 : 0.06;
+      this.ring.append(
+        svg('line', {
+          class: 'ring-tick',
+          x1: (RING_OUT - 0.01) * Math.cos(a),
+          y1: (RING_OUT - 0.01) * Math.sin(a),
+          x2: (RING_OUT - 0.01 - len) * Math.cos(a),
+          y2: (RING_OUT - 0.01 - len) * Math.sin(a),
+        }),
+      );
+    }
     this.bladeLayer = svg('g', { class: 'blades' });
     for (let k = 0; k < 6; k++) {
-      const p = svg('path', { class: 'blade', 'fill-rule': 'evenodd' });
+      const p = svg('path', { class: k === 0 ? 'blade follow' : 'blade', 'fill-rule': 'evenodd' });
       this.bladePaths.push(p);
       this.bladeLayer.append(p);
     }
     this.pinLayer = svg('g', { class: 'pins' });
     this.openingPath = svg('path', { class: 'opening' });
     this.edgeLayer = svg('g', { class: 'edges' });
-    content.append(this.bladeLayer, this.pinLayer, svg('circle', { class: 'stop', r: 1 }), this.openingPath, this.edgeLayer);
-    this.label = svg('text', { class: 'f-label', x: 0, y: v - 0.1, 'text-anchor': 'middle' });
-    root.append(defs, content, svg('circle', { class: 'rim', r: v - 0.02 }), this.label);
+    this.label = svg('text', { class: 'f-label', x: -v + 0.08, y: -v + 0.3 });
+    root.append(
+      plate,
+      svg('circle', { class: 'aperture', r: 1 }),
+      this.ring,
+      this.bladeLayer,
+      svg('circle', { class: 'stop', r: 1 }),
+      this.openingPath,
+      this.edgeLayer,
+      this.pinLayer,
+      this.label,
+    );
     this.element = root;
 
     root.addEventListener('pointerdown', (e) => this.onPointerDown(e));
@@ -84,10 +122,13 @@ export class IrisEditor {
     blades.forEach((b, k) => this.bladePaths[k].setAttribute('d', pathOf([b.outer, ...b.holes])));
     this.pinLayer.replaceChildren(
       ...blades.flatMap((b) => [
-        svg('circle', { class: 'pin ring-pin', cx: b.pose.pivot[0], cy: -b.pose.pivot[1], r: 0.045 }),
-        svg('circle', { class: 'pin fixed-pin', cx: b.pose.fixedPin[0], cy: -b.pose.fixedPin[1], r: 0.045 }),
+        svg('circle', { class: 'pin ring-pin', cx: b.pose.pivot[0], cy: -b.pose.pivot[1], r: PIN_R }),
+        svg('circle', { class: 'pin fixed-pin', cx: b.pose.fixedPin[0], cy: -b.pose.fixedPin[1], r: PIN_R }),
       ]),
     );
+    // The ring turns with its pins: its angle is ring pin 0's polar angle (page coordinates, SVG y down).
+    const [px, py] = blades[0].pose.pivot;
+    this.ring.setAttribute('transform', `rotate(${(-Math.atan2(py, px) * 180) / Math.PI})`);
     const opening = irisOpening(rotor);
     this.openingPath.setAttribute('d', pathOf([opening.vertices]));
     // The opening's straight edges, coloured by kind (long blue, nub orange).
@@ -110,7 +151,7 @@ export class IrisEditor {
     this.label.textContent = `f/${N.toFixed(2)}`;
     this.element.setAttribute(
       'aria-label',
-      `The camera's iris at f/${N.toFixed(2)}, seen from behind the lens: six blades over a round opening. Drag toward the centre to close it, outward to open it, or use the f-number slider.`,
+      `The camera's iris at f/${N.toFixed(2)}, seen from behind the lens: a ring turns its six pins, and each blade swings on one of them while a curved slot in it slides on a fixed pin, closing the round opening. Drag toward the centre to close it, outward to open it, or use the f-number slider.`,
     );
   }
 

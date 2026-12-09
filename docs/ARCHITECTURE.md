@@ -472,10 +472,13 @@ export class IrisEditor {
   render(rotor: number): void;
 }
 ```
-SVG of the iris from behind the lens (±1.32 stop radii, clipped round): plate, stop, the six
-blades (outline with holes, even-odd) and their pins, and the opening's long (blue) and nub
-(orange) edges. A drag anywhere (pointer captured) changes the opening's equivalent radius
-1.48/N by the pointer's change in distance from the centre, so the edge follows it.
+SVG of the whole mechanism from behind the lens (±2.45 stop radii): the base plate with the round
+stop, the ring (ticks every 10°, turned to ring pin 0's polar angle, so it visibly turns its 7°),
+the six blades (outline with holes, even-odd, translucent so overlaps and slots show; blade 0
+outlined to follow), the opening's long (blue) and nub (orange) edges, then the ring pins and the
+fixed pins on top. An HTML key below it (index.html) names the pins and the outlined blade. A drag
+anywhere (pointer captured) changes the opening's equivalent radius 1.48/N by the pointer's change
+in distance from the centre, so the edge follows it.
 
 ### `app/irisChart.ts`
 ```ts
