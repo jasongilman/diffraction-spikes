@@ -170,35 +170,52 @@ export function irisOpening(rotor: number): Opening {
   return result;
 }
 
+/** Distance from the axis to the segment ab. */
+function segmentDistance(a: Pt, b: Pt): number {
+  const ex = b[0] - a[0];
+  const ey = b[1] - a[1];
+  const L2 = ex * ex + ey * ey;
+  const t = L2 > 0 ? Math.min(1, Math.max(0, -(a[0] * ex + a[1] * ey) / L2)) : 0;
+  return Math.hypot(a[0] + t * ex, a[1] + t * ey);
+}
+
 function computeOpening(blades: Blade[]): Opening {
-  // [ax, ay, bx, by, blade, edge]
-  const segs: number[][] = [];
+  // Segments that reach inside the stop: flat [ax, ay, ex, ey] and their labels "blade:edge".
+  const segs: number[] = [];
+  const segLabels: string[] = [];
   blades.forEach((b, bi) =>
     b.outer.forEach((a, ei) => {
       const c = b.outer[(ei + 1) % b.outer.length];
-      segs.push([a[0], a[1], c[0], c[1], bi, ei]);
+      if (segmentDistance(a, c) >= 1) return;
+      segs.push(a[0], a[1], c[0] - a[0], c[1] - a[1]);
+      segLabels.push(`${bi}:${ei}`);
     }),
   );
+  const sg = Float64Array.from(segs);
+  const nSeg = segLabels.length;
   const labels: string[] = new Array(RAYS);
   for (let i = 0; i < RAYS; i++) {
     const t = (2 * Math.PI * i) / RAYS;
     const dx = Math.cos(t);
     const dy = Math.sin(t);
     let best = 1;
-    let lab = 'stop';
-    for (const [ax, ay, bx, by, bi, ei] of segs) {
-      const ex = bx - ax;
-      const ey = by - ay;
+    let hit = -1;
+    for (let k = 0; k < nSeg; k++) {
+      const o = 4 * k;
+      const ax = sg[o];
+      const ay = sg[o + 1];
+      const ex = sg[o + 2];
+      const ey = sg[o + 3];
       const den = dx * ey - dy * ex;
       if (Math.abs(den) < 1e-12) continue;
       const rr = (ax * ey - ay * ex) / den;
       const s = (ax * dy - ay * dx) / den;
       if (rr > 0 && rr < best && s >= 0 && s <= 1) {
         best = rr;
-        lab = `${bi}:${ei}`;
+        hit = k;
       }
     }
-    labels[i] = lab;
+    labels[i] = hit < 0 ? 'stop' : segLabels[hit];
   }
   if (labels.every((l) => l === 'stop')) {
     const v: Pt[] = [];
@@ -309,6 +326,11 @@ function table(): [number, number][] {
   return fTable;
 }
 
+/** (ring angle, f-number) pairs every 0.05° from the open end to the closed end. */
+export function irisTable(): readonly (readonly [number, number])[] {
+  return table();
+}
+
 /** The iris's f-number range: [f/1.48, f-number at the closed end]. */
 export function irisFRange(): [number, number] {
   const t = table();
@@ -368,8 +390,12 @@ const MIN_STRENGTH = 0.05;
  * The opening's straight-edge directions modulo 180°, each with the total
  * length of its edges. Light diffracted by a straight edge spreads at right
  * angles to it, and the spike's share of the light grows with the edge's
- * length, so groups shorter than 5% of the longest are left out, as are the
- * facets of the blades' rounded tips (a curve, which makes a faint fan).
+ * length. A kind of edge (long or nub) whose total length is under 5% of
+ * the other kind's makes no visible spikes, and its three directions are
+ * left out together (deciding direction by direction would let them drop out
+ * one at a time, for a moment of 10 spikes). Any other group shorter than 5%
+ * of the longest is left out too. The facets of the blades' rounded tips are left out too (they
+ * trace a curve, which makes a faint fan).
  * Sorted by angle.
  */
 export function irisSpikeGroups(opening: Opening): IrisSpikeGroup[] {
@@ -390,13 +416,22 @@ export function irisSpikeGroups(opening: Opening): IrisSpikeGroup[] {
     }
   }
   const max = Math.max(0, ...groups.map((g) => g.length));
+  const kindOf = (g: (typeof groups)[number]) => [...g.byKind.entries()].sort((a, b) => b[1] - a[1])[0][0];
+  // Decide by kind as well as by group: the three directions of one kind
+  // fade together, so their spikes come and go together too.
+  const kindTotal = new Map<EdgeKind, number>();
+  for (const g of groups) kindTotal.set(kindOf(g), (kindTotal.get(kindOf(g)) ?? 0) + g.length);
+  const maxKind = Math.max(0, ...kindTotal.values());
   return groups
-    .filter((g) => g.length >= MIN_STRENGTH * max)
+    .filter((g) => {
+      const k = kindOf(g);
+      return k === 'long' || k === 'nub' ? kindTotal.get(k)! >= MIN_STRENGTH * maxKind : g.length >= MIN_STRENGTH * max;
+    })
     .map((g) => ({
       angle: g.angle,
       length: g.length,
       strength: g.length / max,
-      kind: [...g.byKind.entries()].sort((a, b) => b[1] - a[1])[0][0],
+      kind: kindOf(g),
     }))
     .sort((a, b) => a.angle - b.angle);
 }

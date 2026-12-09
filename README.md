@@ -1,6 +1,9 @@
 # Diffraction spikes
 
-A single web page that explains **how diffraction spikes form** in reflecting telescopes.
+A single web page that explains **how diffraction spikes form**, in two tabs: **Telescopes**
+(reflecting telescopes' struts and mirror edges) and **Phone camera** (the six-blade iris of the
+iPhone 18 Pro's main camera; see [Phone camera](#phone-camera)). The tab is kept in the URL
+(`#camera` for the camera tab).
 
 **Live page:** https://jasongilman.github.io/diffraction-spikes/
 
@@ -37,6 +40,55 @@ sensor image marking its spike, and as diffracted light in the 3D view.
 
 The page makes no network requests and loads no remote assets; three.js and the PSF worker are
 bundled in.
+
+### Phone camera
+
+The second tab shows the same physics in the iPhone 18 Pro's main camera, whose lens has a
+mechanical iris: six blades that close the opening from f/1.48 to f/4.
+
+- **Controls:** a diagram of the iris (seen from behind the lens; see below). Drag anywhere on it
+  toward the centre to close the iris, outward to open it: the opening's edge follows the
+  pointer. The **f-number** slider (log scale; a drag snaps to the Camera app's stops, the arrow
+  keys step about 1/70 stop) and the **f/1.48**, **f/1.8**, **f/2.8** and **f/4** buttons do the
+  same. **Light**: **One wavelength** (550 nm), **Green pixels (18%)** (about 500–600 nm) or
+  **White light (400–700 nm)** (the default). The badge counts the spikes and says which edges
+  make them.
+- **Visualizations:** the star on the sensor, as on the telescope tab but in µm on the sensor at
+  550 nm (λ/D at the full stop is λ·N = 0.81 µm there), beside a chart of the iris's two kinds of
+  edge across its range: their total length (a spike's share of the light grows with it) and the
+  direction of one of their spikes. Ticks at the edge of the sensor image mark every spike, blue
+  from the blades' long inner edges and orange from their nub edges, as in the iris diagram and
+  the chart.
+
+What the iris does: each blade shows the opening two straight edges, a long inner edge and a
+short one on a nub at its tip, meeting at about 150°. At f/1.48 the blades are clear of the round
+stop: no spikes. Closing, the long edges reach in first (6 spikes), then the nub edges: from about
+f/1.53 to f/2.7 the opening has 12 sides and makes 12 spikes, even at f/1.8. Then each blade's
+long edge slides under its neighbour, leaving a hexagon of nub edges: 6 spikes, as in photos at
+f/4. The blades pivot, so the star turns by about 20° between f/1.6 and f/4.
+
+**The model** (`src/data/iphone18Iris.ts`, `src/physics/iris.ts`): one blade's outline traced from
+iFixit's microscope photo, and its motion from iFixit's animation of the iris: each blade's round
+hole rides on a pin in a turning ring, and its big curved slot on a pin fixed to the base plate.
+The opening is what the six blades leave of the round stop, found exactly by casting 2,048 rays
+from the axis; the f-number is that of a round opening with the same area. A kind of edge whose
+total length is under 5% of the other's counts as making no spikes (the three directions of a kind
+come and go together), and the curved facets of the blades' rounded tips make a faint fan, not
+spikes. Measured, estimated and assumed values are listed in the data file; in short:
+
+- Measured: the blade outline (to about 3 µm), its straight edges (straight to under a pixel),
+  the pin radii (from the GIF), the 4.6 mm stop and the f/1.48–f/4 range.
+- Estimated: where the shape changes (to about half a stop); the blade scale, set so the two edges
+  are equal at f/1.8 (12 even spikes in a photo), and within 2.4% of the scale a 2 mm screw in
+  the photo gives; the orientation, fitted to a photo of the sun at f/4 whose 6 spikes are at 4°,
+  64° and 124° from horizontal (± 2°; a photo at f/1.8 agrees to within 4°).
+- Assumed: that the round stop alone sets f/1.48.
+- Not modelled: aberrations, the sensor's pixels and colours, reflections (lens flare).
+
+**Orientation.** The iris is drawn seen from behind the lens, looking out through it, which is
+how a photo is oriented. Then each spike is at right angles to its edge on screen, as on the
+telescope tab, and the simulated star matches an upright portrait photo. (The traced data looks
+at the front of the phone with y down; turning it 180° gives this view with y up.)
 
 ### Exposure and display
 
@@ -219,13 +271,18 @@ npm run smoke      # after a build: drive dist/ in headless Chromium (Playwright
 `npm run smoke` needs Playwright with Chromium. It checks the spike counts, that the exposure
 passes a million photons, adding, dragging and removing a strut, the Roman, JWST and Keck
 presets, bare square and round mirrors, the strut-width slider, the Light buttons (each computes a
-new image), the "?" help buttons (Enter, Space, Escape, focus and click), and that the console
-stays free of errors, and saves a screenshot (`--out DIR` to choose where).
+new image), the "?" help buttons (Enter, Space, Escape, focus and click), the Phone camera tab
+(its URL hash, 12, 6 and 0 spikes at f/1.8, f/4 and f/1.48, the f-number slider, dragging the
+iris, its lights and help, the chart, the arrow keys between tabs, and loading `#camera`), and
+that the console stays free of errors, and saves screenshots of both tabs (`--out DIR` to choose
+where).
 
-Source layout: `src/main.ts` (the page: state, wiring, photon exposure), `src/app` (strut
-editor, help buttons, lifecycle helpers, stylesheet), `src/config` (types, presets, light settings, parsing), `src/physics`
-(FFT, mirror shapes, pupil, PSF, spike counting, sampler), `src/worker` (PSF worker and client), `src/view2d`
-(sensor image), `src/view3d` (three.js scene and ray-traced optics). See `docs/ARCHITECTURE.md`.
+Source layout: `src/main.ts` (the page: state, tabs, wiring, photon exposure), `src/app` (strut
+editor, the camera tab's iris diagram, chart and controls, help buttons, lifecycle helpers,
+stylesheet), `src/config` (types, presets, light settings, parsing), `src/data` (the iPhone 18
+Pro iris's traced blade), `src/physics` (FFT, mirror shapes, the iris, pupil, PSF, spike
+counting, sampler), `src/worker` (PSF worker and client), `src/view2d` (sensor image),
+`src/view3d` (three.js scene and ray-traced optics). See `docs/ARCHITECTURE.md`.
 
 ### Deployment
 
@@ -239,6 +296,18 @@ repository's **Settings → Pages**, set **Source** to **GitHub Actions**.
 - **Mirror shape in 3D:** draw square, hexagonal and segmented primaries in the 3D view, which
   still shows a round one.
 
-- **Aperture-blade mode:** model camera-lens iris blades (polygonal apertures) as well. A
-  straight blade edge also produces a spike perpendicular to it, which is why an even number
-  of blades gives that many spikes and an odd number gives twice as many.
+- **Other irises:** simple 5-, 7- and 9-blade irises beside the iPhone's, to show that an even
+  number of straight blades gives that many spikes and an odd number twice as many, and rounded
+  blades a soft fan.
+- **The phone's pixels and colours:** an overlay of the iPhone's 1.22 µm pixels on the camera
+  tab's sensor, and a colour (RGB) star.
+
+## Licence
+
+The code is MIT-licensed (`package.json`). The iPhone 18 Pro iris data in
+`src/data/iphone18Iris.ts` is not: it is traced from photos in iFixit's
+[Inside the Tiny Unfixable Eye: iPhone 18 Pro and Pro Max Teardown](https://www.ifixit.com/News/119329/inside-the-tiny-unfixable-eye-iphone-18-pro-and-pro-max-teardown),
+which iFixit publishes under [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/),
+so that file is shared under CC BY-NC-SA 3.0 (changes: outline traced, simplified and scaled).
+The built page includes it, so it may not be used commercially; the camera tab's footer credits
+iFixit.

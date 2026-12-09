@@ -10,6 +10,7 @@ import {
   irisOpening,
   irisRotorForF,
   irisSpikeGroups,
+  irisTable,
 } from '../src/physics/iris';
 import { pupilTransmissionAt, rasterizePupil } from '../src/physics/pupil';
 import { expectedSpikeCount, spikeAngles } from '../src/physics/spikes';
@@ -67,6 +68,12 @@ describe('iPhone 18 Pro iris', () => {
     expect(expectedSpikeCount(at(2.2))).toBe(12);
     for (const N of [2.8, 3.2, 4]) expect(expectedSpikeCount(at(N))).toBe(6);
     expect(long(3.2)).toBe(0);
+  });
+
+  it('only ever shows 0, 6 or 12 spikes: a kind of edge fades out all at once', () => {
+    const seen = new Set<number>();
+    for (const [r] of irisTable()) seen.add(2 * irisSpikeGroups(irisOpening(r)).length);
+    expect([...seen].sort((a, b) => a - b)).toEqual([0, 6, 12]);
   });
 
   it('matches the photo of the sun at f/4: spikes at 4°, 64° and 124° (± 2°)', () => {
