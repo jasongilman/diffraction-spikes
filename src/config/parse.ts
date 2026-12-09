@@ -1,5 +1,6 @@
 import type { PairsSpec, Strut, TelescopeConfig } from './types';
 import { APERTURE_IDS, isApertureId } from '../physics/aperture';
+import { clampRotor } from '../physics/iris';
 
 export const LIMITS = {
   maxStruts: 12,
@@ -56,9 +57,16 @@ function sanitizeStrut(s: unknown): Strut | null {
 
 /**
  * Clamp every field to LIMITS, drop malformed/non-finite struts, keep at most
- * 12. An unknown or missing aperture becomes absent (a round mirror).
+ * 12. An unknown or missing aperture becomes absent (a round mirror). A valid
+ * iris ({model: 'iphone18', rotor}) is kept with its ring angle clamped to the
+ * iris's travel, and the mirror, obstruction and struts are dropped.
  */
 export function sanitizeConfig(c: Partial<TelescopeConfig>): TelescopeConfig {
+  // A camera iris replaces the mirror, obstruction and struts.
+  const iris = c.iris as { model?: unknown; rotor?: unknown } | undefined;
+  if (iris && iris.model === 'iphone18' && typeof iris.rotor === 'number' && Number.isFinite(iris.rotor)) {
+    return { iris: { model: 'iphone18', rotor: clampRotor(iris.rotor) }, obstruction: 0, struts: [] };
+  }
   const obs = c.obstruction;
   const obstruction =
     typeof obs === 'number' && Number.isFinite(obs)

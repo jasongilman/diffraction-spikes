@@ -43,7 +43,23 @@ export interface Strut {
 /** Primary-mirror shape (see physics/aperture.ts). */
 export type ApertureId = 'circle' | 'square' | 'hexagon' | 'jwst' | 'keck';
 
+/**
+ * A camera's iris in place of a telescope's mirror and struts (see
+ * physics/iris.ts). The only model is the iPhone 18 Pro main camera's.
+ */
+export interface IrisConfig {
+  model: 'iphone18';
+  /** Ring angle, degrees: from IRIS_LIMITS.rotorOpen (f/1.48) to rotorClosed (f/4). */
+  rotor: number;
+}
+
 export interface TelescopeConfig {
+  /**
+   * A camera iris. When present, the pupil is the iris's opening (the unit
+   * disc is its round stop, seen from behind the lens), and aperture,
+   * obstruction and struts are ignored (sanitizeConfig sets them to none).
+   */
+  iris?: IrisConfig;
   /** Primary-mirror shape. Absent means 'circle'. */
   aperture?: ApertureId;
   /** Secondary-mirror obstruction radius as a fraction of the aperture radius (0..0.9). */
@@ -111,8 +127,8 @@ export interface PsfOptions {
   bandSamples?: number;
 }
 
-/** The page's light settings: fractional bandwidth Δλ/λ0. */
-export type LightId = 'mono' | 'filter' | 'wide';
+/** The page's light settings: fractional bandwidth Δλ/λ0. mono/filter/wide on the telescope tab, laser/green/white on the camera tab. */
+export type LightId = 'mono' | 'filter' | 'wide' | 'laser' | 'green' | 'white';
 
 /** Result of a PSF computation. */
 export interface PsfResult {

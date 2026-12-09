@@ -1,5 +1,6 @@
 import type { Strut, TelescopeConfig } from '../config/types';
 import { apertureEdgeDirections, apertureSampler } from './aperture';
+import { irisOpening, irisSpikeGroups } from './iris';
 import { pointInStrut } from './pupil';
 
 /**
@@ -14,6 +15,10 @@ import { pointInStrut } from './pupil';
  *
  * The mirror's own straight edges (outline and segment gaps) diffract in the
  * same way, so their directions join the struts'. A round mirror has none.
+ *
+ * A camera iris (config.iris) has no struts: its directions are those of its
+ * opening's straight edges, long enough to make a visible spike (see
+ * irisSpikeGroups), and count as the mirror's.
  */
 
 const mod = (a: number, m: number) => ((a % m) + m) % m;
@@ -42,7 +47,8 @@ const ALONG = 48;
  * and non-finite vanes are dropped.
  */
 export function visibleStruts(input: SpikeInput, tolDeg = 0.5): Strut[] {
-  const { obstruction, struts, aperture } = toConfig(input);
+  const { obstruction, struts, aperture, iris } = toConfig(input);
+  if (iris) return [];
   const mirror = apertureSampler(aperture);
   const valid = struts.filter((s) => s.width > 0 && Number.isFinite(s.angle) && Number.isFinite(s.offset));
   const eps = Math.max(0, obstruction);
@@ -88,6 +94,9 @@ export interface SpikeDirection {
  */
 export function spikeDirections(input: SpikeInput, tolDeg = 0.5): SpikeDirection[] {
   const config = toConfig(input);
+  if (config.iris) {
+    return irisSpikeGroups(irisOpening(config.iris.rotor)).map((g) => ({ angle: g.angle, mirror: true, struts: [] }));
+  }
   const visible = new Set(visibleStruts(config, tolDeg));
   const items: { d: number; strut: number }[] = [
     ...apertureEdgeDirections(config.aperture).map((d) => ({ d: mod(d, 180), strut: -1 })),
