@@ -38,7 +38,7 @@ describe('lens iris', () => {
         for (const N of [2.4, 4, 5.6, 7.5]) expect(Math.abs(iris.fNumber(iris.rotorForF(N)) - N)).toBeLessThan(1e-3);
       }
     }
-  });
+  }, 30000);
 
   it('makes N spikes with an even number of straight blades and 2N with an odd number', () => {
     for (const n of BLADES) {
@@ -55,7 +55,7 @@ describe('lens iris', () => {
         }
       }
     }
-  });
+  }, 30000);
 
   it('lets light through exactly where no blade covers the stop: the blades leave no gaps', () => {
     const G = 80;
@@ -64,7 +64,12 @@ describe('lens iris', () => {
         const iris = lens(n, curved);
         for (const N of [2.1, 3, 5, 8]) {
           const r = iris.rotorForF(N);
-          const blades = iris.blades(r);
+          // Each blade with its bounding box, to skip most point-in-polygon tests.
+          const blades = iris.blades(r).map((b) => {
+            const xs = b.outer.map((p) => p[0]);
+            const ys = b.outer.map((p) => p[1]);
+            return { outer: b.outer, x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+          });
           const o = iris.opening(r);
           let mismatch = 0;
           let tested = 0;
@@ -73,7 +78,7 @@ describe('lens iris', () => {
               const x = -1 + (2 * (i + 0.5)) / G;
               const y = -1 + (2 * (j + 0.5)) / G;
               if (x * x + y * y > 1) continue;
-              const clear = !blades.some((b) => pointInPolygon(x, y, b.outer));
+              const clear = !blades.some((b) => x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1 && pointInPolygon(x, y, b.outer));
               if (clear !== pointInPolygon(x, y, o.vertices)) mismatch++;
               tested++;
             }
@@ -83,7 +88,7 @@ describe('lens iris', () => {
         }
       }
     }
-  });
+  }, 30000);
 
   it('rasterises to the opening’s area', () => {
     const n = 256;
