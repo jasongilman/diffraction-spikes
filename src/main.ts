@@ -598,12 +598,18 @@ function setTab(next: Tab, focus = false): void {
   cameraTab.setChartShown(isCamera);
   if (isCamera) cameraTab.render();
   else renderControls();
-  const hash = isCamera ? CAMERA_HASH : '';
-  if (location.hash !== hash) history.replaceState(null, '', hash || location.pathname + location.search);
   if (changed) {
     updateHighlightMarks();
     updateRunning();
     requestPsf();
+  }
+  const hash = isCamera ? CAMERA_HASH : '';
+  if (location.hash !== hash) {
+    try {
+      history.replaceState(null, '', hash || location.pathname + location.search);
+    } catch {
+      // A sandboxed frame (e.g. srcdoc, origin "null") may not change its URL; the tab still works.
+    }
   }
 }
 
