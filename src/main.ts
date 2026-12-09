@@ -1,12 +1,16 @@
 /**
- * The diffraction-spikes page: a strut editor on top, and below it the star
- * as the sensor records it (the real PSF, sampled photon by photon) beside a
- * 3D model of the telescope. Every edit to the struts updates both views.
+ * The diffraction-spikes page, in two tabs. Telescopes: a strut editor on
+ * top, and below it the star as the sensor records it (the real PSF, sampled
+ * photon by photon) beside a 3D model of the telescope. Phone camera: the
+ * iPhone 18 Pro's iris (app/cameraTab.ts), the same sensor view, and a chart
+ * of the iris's edges. Every edit updates the views of its tab.
  */
 import type { ApertureId, CameraPreset, LightId, PsfOptions, PresetId, Strut, TelescopeConfig, ThemeMode } from './config/types';
 import { LIMITS, sanitizeConfig } from './config/parse';
 import { PRESETS, PRESET_IDS } from './config/presets';
-import { DEFAULT_LIGHT, LIGHTS } from './config/light';
+import { CAMERA_WAVELENGTH_UM, DEFAULT_LIGHT, LIGHTS } from './config/light';
+import { IRIS_CAMERA } from './physics/iris';
+import { CameraTab } from './app/cameraTab';
 import { APERTURES } from './physics/aperture';
 import { spikeDirections } from './physics/spikes';
 import { SensorView } from './view2d/sensor';
@@ -52,6 +56,10 @@ const CAMERA_EXPLANATIONS: Record<CameraPreset, string> = {
   along: 'Along the selected strut: its diffracted light fans out sideways, perpendicular to the strut.',
   across: "Across the selected strut: its diffracted light stays in a thin sheet; it doesn't spread along the strut's length.",
 };
+
+type Tab = 'telescope' | 'camera';
+/** URL hash of the camera tab. */
+const CAMERA_HASH = '#camera';
 
 const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
 const DARK_SCHEME = '(prefers-color-scheme: dark)';
@@ -136,6 +144,7 @@ let camera: CameraPreset = 'default';
 /** The light's spectrum: one wavelength or a filter band. */
 let light: LightId = DEFAULT_LIGHT;
 let userPaused = mediaMatches(REDUCED_MOTION);
+let tab: Tab = 'telescope';
 let visible = true;
 
 // ---------------------------------------------------------------- parts
@@ -164,6 +173,12 @@ const clearBtn = $<HTMLButtonElement>('clear-struts');
 const widthInput = $<HTMLInputElement>('strut-width');
 const widthAllBtn = $<HTMLButtonElement>('width-all');
 const playBtn = $<HTMLButtonElement>('play-toggle');
+
+const cameraTab = new CameraTab(() => {
+  if (tab !== 'camera') return;
+  updateHighlightMarks();
+  requestPsf();
+});
 
 // ---------------------------------------------------------------- geometry
 
@@ -234,7 +249,7 @@ function setLight(id: LightId): void {
   if (id === light) return;
   light = id;
   renderControls();
-  requestPsf();
+  if (tab === 'telescope') requestPsf();
 }
 
 function removeStrut(i: number): void {
@@ -255,7 +270,7 @@ function renderControls(): void {
   const k = spikeDirections(cfg).length;
   $('spike-count').textContent = String(2 * k);
   $('spike-explain').textContent = spikeExplanation(cfg);
-  sensorCanvas.setAttribute('aria-label', `Simulated sensor image of a star showing ${2 * k} diffraction spikes.`);
+  if (tab === 'telescope') sensorCanvas.setAttribute('aria-label', `Simulated sensor image of a star showing ${2 * k} diffraction spikes.`);
 
   for (const b of document.querySelectorAll<HTMLButtonElement>('[data-preset]')) {
     b.setAttribute('aria-pressed', String(b.dataset.preset === activePreset));
@@ -361,10 +376,13 @@ function setCamera(p: CameraPreset): void {
 let psfKey = '';
 let psfInFlight = false;
 
+/** The geometry and light of the tab on show. */
+const activeConfig = (): TelescopeConfig => (tab === 'camera' ? cameraTab.config() : cfg);
+const activeLight = (): LightId => (tab === 'camera' ? cameraTab.light : light);
 /** PSF options for the current light. */
-const psfOptions = (): PsfOptions => ({ ...PSF_OPTIONS, bandwidth: LIGHTS[light].bandwidth, bandSamples: BAND_SAMPLES });
+const psfOptions = (): PsfOptions => ({ ...PSF_OPTIONS, bandwidth: LIGHTS[activeLight()].bandwidth, bandSamples: BAND_SAMPLES });
 /** Identifies the PSF the page needs: the geometry and the light. */
-const psfRequestKey = () => `${configKey(cfg)}|${LIGHTS[light].bandwidth}`;
+const psfRequestKey = () => `${configKey(activeConfig())}|${LIGHTS[activeLight()].bandwidth}`;
 
 /**
  * Compute the PSF for the current struts and light. While one is computing,
@@ -376,9 +394,17 @@ function requestPsf(): void {
   psfInFlight = true;
   const key = psfRequestKey();
   $('psf-status').textContent = 'Computing…';
-  client.compute(cfg, psfOptions()).then(
+  const forTab = tab;
+  client.compute(activeConfig(), psfOptions()).then(
     (psf) => {
       psfInFlight = false;
+      // Computed for the other tab (switched, or loaded at #camera, while it
+      // was computing): never show it; compute this tab's instead. (Within a
+      // tab an out-of-date result is shown, so a drag updates as it goes.)
+      if (forTab !== tab) {
+        requestPsf();
+        return;
+      }
       const previous = sensor.photonCount;
       sensor.setPsf(psf);
       psfKey = key;
@@ -454,7 +480,8 @@ function updateRunning(): void {
   playBtn.textContent = userPaused ? 'Play' : 'Pause';
   playBtn.setAttribute('aria-pressed', String(userPaused));
   if (active()) {
-    scene.start();
+    if (tab === 'telescope') scene.start();
+    else scene.stop();
     if (!raf) {
       lastFrame = 0;
       raf = requestAnimationFrame(frame);
@@ -488,8 +515,24 @@ function resetPhotons(): void {
 
 // ---------------------------------------------------------------- linking & theme
 
-/** Tick the selected strut's spike direction at the edge of the sensor image. */
+/**
+ * Tick spike directions at the edge of the sensor image: the selected strut's
+ * in pink, or on the camera tab every spike, coloured by its kind of edge.
+ */
 function updateHighlightMarks(): void {
+  if (tab === 'camera') {
+    const { angles, colors } = cameraTab.markers();
+    sensor.markerAngles = angles;
+    sensor.markerColors = colors;
+    const n = cameraTab.spikeCount();
+    sensorCanvas.setAttribute('aria-label', `Simulated sensor image of a bright light through the phone's iris, showing ${n} diffraction spikes.`);
+    $('sensor-legend').textContent = angles.length
+      ? ' Ticks at the edge mark each spike: blue from the long edges, orange from the nub edges.'
+      : '';
+    renderSensor();
+    return;
+  }
+  sensor.markerColors = [];
   const strut = selected >= 0 ? cfg.struts[selected] : undefined;
   sensor.markerAngles = strut ? [strut.angle + 90, strut.angle + 270] : [];
   sensor.markerColor = HIGHLIGHT_COLOR[resolvedTheme()];
@@ -529,6 +572,65 @@ function applyTheme(choice: ThemeChoice): void {
   updateHighlightMarks();
 }
 
+// ---------------------------------------------------------------- tabs
+
+const tabButtons = [...document.querySelectorAll<HTMLButtonElement>('[role=tab]')];
+
+function setTab(next: Tab, focus = false): void {
+  const changed = next !== tab;
+  tab = next;
+  for (const b of tabButtons) {
+    const on = b.id === `tab-${next}`;
+    b.setAttribute('aria-selected', String(on));
+    b.tabIndex = on ? 0 : -1;
+    $(b.getAttribute('aria-controls')!).hidden = !on;
+    if (on && focus) b.focus();
+  }
+  const isCamera = next === 'camera';
+  $('view-3d').hidden = isCamera;
+  $('view-chart').hidden = !isCamera;
+  $('footer-camera').hidden = !isCamera;
+  $('footer-telescope').hidden = isCamera;
+  document.title = isCamera ? 'Diffraction spikes: the iris of a phone camera' : 'Diffraction spikes: why stars look like stars';
+  // The camera's sensor reads in µm: λ/D at the full stop is λ·N there.
+  sensor.scaleUnit = isCamera ? 'µm' : 'λ/D';
+  sensor.scalePerLambdaOverD = isCamera ? CAMERA_WAVELENGTH_UM * IRIS_CAMERA.fullOpenF : 1;
+  cameraTab.setChartShown(isCamera);
+  if (isCamera) cameraTab.render();
+  else renderControls();
+  if (changed) {
+    updateHighlightMarks();
+    updateRunning();
+    requestPsf();
+  }
+  const hash = isCamera ? CAMERA_HASH : '';
+  if (location.hash !== hash) {
+    try {
+      history.replaceState(null, '', hash || location.pathname + location.search);
+    } catch {
+      // A sandboxed frame (e.g. srcdoc, origin "null") may not change its URL; the tab still works.
+    }
+  }
+}
+
+const tabFromHash = (): Tab => (/^#cameras?$/.test(location.hash) ? 'camera' : 'telescope');
+
+for (const b of tabButtons) {
+  b.addEventListener('click', () => setTab(b.id === 'tab-camera' ? 'camera' : 'telescope'));
+  b.addEventListener('keydown', (e) => {
+    const i = tabButtons.indexOf(b);
+    let j = -1;
+    if (e.key === 'ArrowRight') j = (i + 1) % tabButtons.length;
+    else if (e.key === 'ArrowLeft') j = (i - 1 + tabButtons.length) % tabButtons.length;
+    else if (e.key === 'Home') j = 0;
+    else if (e.key === 'End') j = tabButtons.length - 1;
+    else return;
+    e.preventDefault();
+    setTab(tabButtons[j].id === 'tab-camera' ? 'camera' : 'telescope', true);
+  });
+}
+window.addEventListener('hashchange', () => setTab(tabFromHash()));
+
 // ---------------------------------------------------------------- wiring
 
 for (const b of document.querySelectorAll<HTMLButtonElement>('[data-preset]')) {
@@ -567,7 +669,10 @@ for (const b of document.querySelectorAll<HTMLButtonElement>('[data-theme-choice
   b.addEventListener('click', () => applyTheme(b.dataset.themeChoice as ThemeChoice));
 }
 
-watchSize(sceneHost, (w, h) => scene.resize(w, h));
+watchSize(sceneHost, (w, h) => {
+  // Hidden on the camera tab: keep the last size rather than shrinking to nothing.
+  if (w > 0 && h > 0) scene.resize(w, h);
+});
 watchVisibility(document.querySelector('.views')!, (v) => {
   visible = v;
   updateRunning();
@@ -578,4 +683,5 @@ set3dAvailable(scene.supported);
 setCamera(camera);
 applyTheme(themeChoice());
 setConfig(cfg, activePreset);
+setTab(tabFromHash());
 updateRunning();

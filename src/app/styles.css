@@ -18,6 +18,14 @@
   --aperture: #e8e9ee;
   --blocked: #2a2e36;
   --vane: #3a3f48;
+  /* Camera tab: the iris's two kinds of edge (validated categorical pair). */
+  --edge-long: #257de0;
+  --edge-nub: #f47230;
+  --blade: #2f343c;
+  --blade-edge: #e9ecf1;
+  --plate: #c3c9d3;
+  --ring: #d9b98f;
+  --ring-tick: #6b4a1f;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -40,6 +48,13 @@
     --aperture: #d9dbe2;
     --blocked: #0a0c10;
     --vane: #1b1f27;
+    --edge-long: #338ced;
+    --edge-nub: #e76624;
+    --blade: #0e1014;
+    --blade-edge: #7b8494;
+    --plate: #3a414c;
+    --ring: #6e5636;
+    --ring-tick: #e8c999;
     color-scheme: dark;
   }
 }
@@ -62,6 +77,13 @@
   --aperture: #d9dbe2;
   --blocked: #0a0c10;
   --vane: #1b1f27;
+  --edge-long: #338ced;
+  --edge-nub: #e76624;
+  --blade: #0e1014;
+  --blade-edge: #7b8494;
+  --plate: #3a414c;
+  --ring: #6e5636;
+  --ring-tick: #e8c999;
   color-scheme: dark;
 }
 
@@ -221,6 +243,88 @@ body {
 .strut-editor .handle:hover circle { stroke: var(--fg); }
 .strut-editor .handle:focus-visible circle { stroke: var(--focus); stroke-width: 0.03; }
 .strut-editor.dragging, .strut-editor.dragging .handle, .strut-editor.dragging .vane-hit { cursor: grabbing; }
+
+/* ---- tabs */
+.tabs { display: flex; gap: 4px; margin-top: 16px; border-bottom: 1px solid var(--border); }
+.tab {
+  font: inherit; font-weight: 600; color: var(--muted);
+  padding: 8px 16px; margin-bottom: -1px;
+  background: transparent; border: 1px solid transparent; border-bottom: 3px solid transparent;
+  border-radius: 8px 8px 0 0; cursor: pointer;
+}
+.tab:hover { color: var(--fg); }
+.tab[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--accent); }
+
+/* ---- camera tab: iris diagram (SVG) and aperture control */
+.controls-camera { grid-template-columns: minmax(260px, 460px) 1fr; }
+.iris-editor { display: block; width: 100%; height: auto; aspect-ratio: 1; touch-action: none; user-select: none; cursor: grab; }
+.iris-editor.dragging { cursor: grabbing; }
+.iris-editor .plate { fill: var(--plate); stroke: var(--control-border); stroke-width: 0.012; }
+.iris-editor .aperture { fill: var(--aperture); }
+.iris-editor .ring-band { fill: none; stroke: var(--ring); }
+.iris-editor .ring-tick { stroke: var(--ring-tick); stroke-width: 0.018; }
+.iris-editor .blade { fill: var(--blade); fill-opacity: 0.62; stroke: var(--blade-edge); stroke-width: 0.01; stroke-linejoin: round; }
+.iris-editor .blade.follow { stroke: var(--fg); stroke-width: 0.022; }
+.iris-editor .pin { stroke-width: 0.016; }
+.iris-editor .ring-pin { fill: var(--ring); stroke: var(--ring-tick); }
+.iris-editor .fixed-pin { fill: var(--fg); stroke: var(--card); }
+.iris-editor .stop { fill: none; stroke: var(--control-border); stroke-width: 0.012; stroke-dasharray: 0.04 0.04; }
+.iris-editor .opening { fill: none; stroke: none; }
+.iris-editor .edge { stroke-width: 0.045; stroke-linecap: round; }
+.iris-editor .edge.long { stroke: var(--edge-long); }
+.iris-editor .edge.nub { stroke: var(--edge-nub); }
+.iris-editor .f-label {
+  font-size: 0.2px; font-weight: 700; fill: var(--fg);
+  font-variant-numeric: tabular-nums;
+}
+.iris-key { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 14px; margin: 6px 0 0; padding: 0; list-style: none; font-size: 0.8em; color: var(--muted); }
+.iris-key li { display: inline-flex; align-items: center; gap: 5px; }
+.iris-key .sym { display: inline-block; width: 11px; height: 11px; border-radius: 50%; box-sizing: border-box; }
+.iris-key .sym.ring-pin { background: var(--ring); border: 2px solid var(--ring-tick); }
+.iris-key .sym.fixed-pin { background: var(--fg); }
+.iris-key .sym.follow { border-radius: 2px; border: 2px solid var(--fg); background: color-mix(in srgb, var(--blade) 62%, transparent); }
+.f-control { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 4px 0 10px; }
+.f-control label { font-size: 0.9em; }
+.f-control input { flex: 1 1 160px; min-width: 120px; accent-color: var(--accent); }
+.f-control output { font-variant-numeric: tabular-nums; min-width: 4em; font-weight: 600; }
+
+/* ---- camera tab: chart of the iris's edges */
+.chart-box { position: relative; }
+.iris-chart { position: relative; }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 0.85em; color: var(--fg); margin-bottom: 4px; }
+.chart-legend > span { display: inline-flex; align-items: center; gap: 6px; }
+.chart-legend .swatch { width: 14px; height: 3px; border-radius: 2px; }
+.swatch.long { background: var(--edge-long); }
+.swatch.nub { background: var(--edge-nub); }
+.chart-svg { display: block; width: 100%; height: auto; font-family: inherit; }
+.chart-svg .chart-title { font-size: 13px; font-weight: 600; fill: var(--fg); }
+.chart-svg .tick { font-size: 11px; fill: var(--muted); font-variant-numeric: tabular-nums; }
+.chart-svg .grid { stroke: var(--border); stroke-width: 1; }
+.chart-svg .grid.stop { stroke-dasharray: 2 3; }
+.chart-svg .axis { stroke: var(--control-border); stroke-width: 1; }
+.chart-svg .count { font-size: 11px; font-weight: 600; fill: var(--muted); }
+.chart-svg .count-sep { stroke: var(--border); stroke-width: 1; stroke-dasharray: 1 2; }
+.chart-svg .series { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart-svg .series.long { stroke: var(--edge-long); }
+.chart-svg .series.nub { stroke: var(--edge-nub); }
+.chart-svg .series-label { font-size: 11px; fill: var(--fg); }
+.chart-svg .current { stroke: var(--fg); stroke-width: 1.5; }
+.chart-svg .hover { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+.chart-svg .dot { stroke: var(--card); stroke-width: 2; }
+.chart-svg .dot.long { fill: var(--edge-long); }
+.chart-svg .dot.nub { fill: var(--edge-nub); }
+.chart-tooltip {
+  position: absolute; z-index: 2; pointer-events: none;
+  padding: 6px 10px; border-radius: 6px; font-size: 0.8em; line-height: 1.45;
+  background: var(--card); color: var(--fg); border: 1px solid var(--border);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.chart-table { font-size: 0.85em; margin-top: 4px; }
+.chart-table summary { cursor: pointer; color: var(--muted); }
+.chart-table table { border-collapse: collapse; margin-top: 6px; font-variant-numeric: tabular-nums; }
+.chart-table th, .chart-table td { padding: 2px 10px 2px 0; text-align: right; }
+.chart-table th { color: var(--muted); font-weight: 600; }
 
 /* ---- views */
 .views { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }

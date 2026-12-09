@@ -35,7 +35,7 @@ export const EXPECTED_MIN_PHOTONS = 1e7;
 /** Largest white point for which photon mode uses a count → colour-index table. */
 const MAX_COUNT_LUT = 1 << 16;
 
-/** Candidate scale-bar lengths, in λ/D. */
+/** Candidate scale-bar lengths, in the scale unit. */
 const NICE_LENGTHS = [1, 2, 5, 10, 20, 50, 100, 200, 500];
 
 /**
@@ -57,6 +57,14 @@ export class SensorView {
    */
   markerAngles: number[] = [];
   markerColor = '#ff5c9d';
+  /** Per-marker colours (markerAngles[i] uses markerColors[i]); markerColor where absent. */
+  markerColors: string[] = [];
+  /**
+   * Scale bar unit and its size per λ/D. The default is λ/D itself; the
+   * camera tab shows µm on the sensor (λ·N per λ/D).
+   */
+  scaleUnit = 'λ/D';
+  scalePerLambdaOverD = 1;
 
   private readonly canvas: HTMLCanvasElement;
   private readonly rng: () => number;
@@ -136,7 +144,7 @@ export class SensorView {
 
     ctx.putImageData(this.image, 0, 0);
     this.drawMarkers(ctx, size);
-    this.drawScaleBar(ctx, size, psf.pixelScale);
+    this.drawScaleBar(ctx, size, psf.pixelScale * this.scalePerLambdaOverD, this.scaleUnit);
   }
 
   /** Count (photons) shown as white for an exposure of `photons`. */
@@ -202,12 +210,12 @@ export class SensorView {
     const r1 = size / 2 - 2;
     const r0 = r1 - size * 0.06;
     ctx.save();
-    ctx.strokeStyle = this.markerColor;
     ctx.lineWidth = Math.max(2, size * 0.012);
     ctx.lineCap = 'round';
     ctx.shadowColor = 'rgba(0, 0, 0, 0.9)';
     ctx.shadowBlur = 3;
-    for (const deg of this.markerAngles) {
+    for (const [i, deg] of this.markerAngles.entries()) {
+      ctx.strokeStyle = this.markerColors[i] ?? this.markerColor;
       const a = (deg * Math.PI) / 180;
       // Image y runs down; pupil/PSF y runs up.
       const dx = Math.cos(a);
@@ -222,8 +230,8 @@ export class SensorView {
     ctx.restore();
   }
 
-  /** Scale bar in the bottom-left, a "nice" length about 20% of the image width. */
-  private drawScaleBar(ctx: CanvasRenderingContext2D, size: number, pixelScale: number): void {
+  /** Scale bar in the bottom-left, a "nice" length about 20% of the image width; pixelScale is in `unit` per pixel. */
+  private drawScaleBar(ctx: CanvasRenderingContext2D, size: number, pixelScale: number, unit: string): void {
     if (!(pixelScale > 0)) return;
     const target = 0.2 * size;
     let bestLen = NICE_LENGTHS[0];
@@ -255,7 +263,7 @@ export class SensorView {
     ctx.font = `${fontPx}px system-ui, sans-serif`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'bottom';
-    ctx.fillText(`${bestLen} λ/D`, x0, y0 - ctx.lineWidth - fontPx * 0.25);
+    ctx.fillText(`${bestLen} ${unit}`, x0, y0 - ctx.lineWidth - fontPx * 0.25);
     ctx.restore();
   }
 }

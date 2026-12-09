@@ -16,6 +16,9 @@ export interface LightInfo {
  * F087 0.760–0.977 µm, F106 0.927–1.192, F129 1.131–1.454, F158 1.380–1.774,
  * each about 25% of its centre wavelength wide, and the wide F146 (W146)
  * 0.927–2.000 µm: 1.073 µm wide around 1.464 µm, 73%.
+ *
+ * The camera tab's lights are centred on 550 nm: one wavelength, a green
+ * pixel's band (about 500–600 nm) and white light (400–700 nm).
  */
 export const LIGHTS: Record<LightId, LightInfo> = {
   mono: {
@@ -39,7 +42,35 @@ export const LIGHTS: Record<LightId, LightInfo> = {
     description:
       'A wide filter like Roman’s F146 (0.93 to 2.00 µm, 73% of its centre wavelength). The gaps of different wavelengths overlap and wash out, so the spikes fade smoothly, as in real Roman images.',
   },
+  // The camera tab's lights, around λ0 = 550 nm (green, the middle of the visible).
+  laser: {
+    id: 'laser',
+    label: 'One wavelength',
+    bandwidth: 0,
+    description:
+      'Light of one wavelength, 550 nm (green), as from a laser. Opposite edges of the opening are parallel, and the light they diffract interferes, so each spike is a row of beads.',
+  },
+  green: {
+    id: 'green',
+    label: 'Green pixels (18%)',
+    bandwidth: 0.18,
+    description:
+      'What the sensor’s green pixels see: roughly 500 to 600 nm, 18% of 550 nm. The beads along each spike start to blur together.',
+  },
+  white: {
+    id: 'white',
+    label: 'White light (400–700 nm)',
+    bandwidth: 0.545,
+    description:
+      'Sunlight or a white street light: all wavelengths from 400 to 700 nm, 55% of 550 nm. Longer wavelengths spread wider, so the beads wash out into smooth spikes. (The page shows the brightness, not the colours.)',
+  },
 };
 
+/** The telescope tab's lights. */
 export const LIGHT_IDS: LightId[] = ['mono', 'filter', 'wide'];
 export const DEFAULT_LIGHT: LightId = 'filter';
+/** The camera tab's lights. */
+export const CAMERA_LIGHT_IDS: LightId[] = ['laser', 'green', 'white'];
+export const DEFAULT_CAMERA_LIGHT: LightId = 'white';
+/** Centre wavelength of the camera tab's lights, µm. */
+export const CAMERA_WAVELENGTH_UM = 0.55;

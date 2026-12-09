@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Diffraction spikes: why stars look like stars</title>
-  <meta name="description" content="An interactive explainer of how a telescope's spider vanes and mirror shape produce diffraction spikes." />
+  <meta name="description" content="An interactive explainer of how a telescope's spider vanes and mirror shape, and a phone camera's iris, produce diffraction spikes." />
   <link rel="stylesheet" href="/src/app/styles.css" />
   <script>
     // Apply the saved page theme before first paint.
@@ -28,6 +28,12 @@
   </header>
 
   <main class="wrap">
+    <div class="tabs" role="tablist" aria-label="What makes the spikes">
+      <button type="button" class="tab" role="tab" id="tab-telescope" aria-controls="panel-telescope" aria-selected="true">Telescopes</button>
+      <button type="button" class="tab" role="tab" id="tab-camera" aria-controls="panel-camera" aria-selected="false" tabindex="-1">Phone camera</button>
+    </div>
+
+    <div class="tab-panel" id="panel-telescope" role="tabpanel" aria-labelledby="tab-telescope">
     <section class="intro">
       <h1>Where do diffraction spikes come from?</h1>
       <p>
@@ -151,6 +157,114 @@
         </div>
       </div>
     </section>
+    </div>
+
+    <div class="tab-panel" id="panel-camera" role="tabpanel" aria-labelledby="tab-camera" hidden>
+    <section class="intro">
+      <h1>Why do phone photos of the sun have a star?</h1>
+      <p>
+        Point a phone at the sun or a street light and the light often wears a star of spikes. The
+        iPhone 18 Pro’s main camera makes them the same way a telescope does, with straight edges in
+        the opening that lets the light in. Its lens has a mechanical <em>iris</em>: six thin blades
+        that swing in to close the opening, from f/1.48 down to f/4.
+      </p>
+      <p>
+        Each blade shows the opening two straight edges: a long inner edge, and a short one on a nub
+        at its tip, meeting at 150°. As with a telescope’s struts, a straight edge spreads light at
+        right angles to itself, and parallel edges share a pair of spikes. With six blades, opposite
+        edges are parallel, so six edges make <strong>6 spikes</strong> and twelve make
+        <strong>12</strong>. (An iris with an odd number of blades has no parallel edges: seven
+        blades would make 14.)
+      </p>
+      <p>
+        Wide open, at f/1.48, the blades are clear of the round stop: the opening is a circle, with
+        no spikes. As the iris closes, the long inner edges reach in first, then the nub edges, and
+        at f/1.8 the opening is a 12-sided polygon with 12 even spikes. Closing further, each blade’s
+        long edge slides under its neighbour; from about f/2.8 only the six nub edges are left, a
+        hexagon with 6 spikes, the star of a photo taken at f/4. The blades pivot as they close, so
+        the star also turns, by about 20°.
+      </p>
+      <p>
+        Drag the iris below toward its centre to close it, or outward to open it, and watch the star
+        change.
+      </p>
+    </section>
+
+    <section class="card controls controls-camera" aria-labelledby="camera-controls-title">
+      <h2 id="camera-controls-title" class="vh">Iris</h2>
+      <div class="editor-box">
+        <div id="iris-host"></div>
+        <ul class="iris-key" aria-label="Key to the iris diagram">
+          <li><span class="sym ring-pin"></span>Pin on the turning ring</li>
+          <li><span class="sym fixed-pin"></span>Fixed pin, in a blade’s slot</li>
+          <li><span class="sym follow"></span>One blade, to follow</li>
+        </ul>
+      </div>
+      <div class="controls-side">
+        <div class="badge">
+          Expected spikes: <strong id="camera-spike-count">12</strong> <span id="camera-spike-explain" class="explain"></span>
+        </div>
+        <span class="vh" role="status" aria-live="polite" aria-atomic="true" id="camera-spike-status"></span>
+        <div class="control-group">
+          <div class="group-head">
+            <h3 id="aperture-title">Aperture</h3>
+            <button type="button" class="help-btn" aria-expanded="false" aria-controls="iris-help" aria-label="About the iris model">?</button>
+          </div>
+          <div class="help" id="iris-help" hidden>
+            <p>
+              The blades are traced from iFixit’s microscope photo of one blade, and their motion from
+              iFixit’s animation of the iris: each blade turns on a pin in a ring that rotates, while a
+              curved slot in the blade slides on a fixed pin. The blade scale is set so that each
+              blade’s two inner edges are equal at f/1.8, as in a photo at f/1.8 with 12 even spikes;
+              that is within 2.4% of the scale a 2 mm screw in the photo gives.
+            </p>
+            <p>
+              Estimated: where the shape changes (12-sided from about f/1.53, a hexagon from about
+              f/2.7) is good to about half a stop. The page assumes that the round stop alone sets
+              f/1.48, and fits the iris’s orientation to a photo of the sun at f/4 (to about 2°). The
+              f-number is that of a round opening letting in the same light.
+            </p>
+            <p>
+              Not modelled: the lens’s aberrations, the sensor’s pixels and colours, and reflections
+              inside the lens (the coloured dots of lens flare in real photos).
+            </p>
+          </div>
+          <div class="f-control">
+            <label for="f-number">f-number</label>
+            <input type="range" id="f-number" min="0" max="200" step="1" list="f-stops" />
+            <output id="f-number-value" for="f-number"></output>
+          </div>
+          <datalist id="f-stops"></datalist>
+          <div class="btn-group" id="stops" role="group" aria-label="The Camera app’s apertures">
+            <button type="button" class="btn" data-stop="1.48" aria-pressed="false">f/1.48</button>
+            <button type="button" class="btn" data-stop="1.8" aria-pressed="true">f/1.8</button>
+            <button type="button" class="btn" data-stop="2.8" aria-pressed="false">f/2.8</button>
+            <button type="button" class="btn" data-stop="4" aria-pressed="false">f/4</button>
+          </div>
+        </div>
+        <div class="control-group">
+          <div class="group-head">
+            <h3 id="camera-light-title">Light</h3>
+            <button type="button" class="help-btn" aria-expanded="false" aria-controls="camera-light-help" aria-label="About the light">?</button>
+          </div>
+          <div class="help" id="camera-light-help" hidden>
+            <p id="camera-light-note"></p>
+            <p>
+              The image is in µm on the sensor, at 550 nm. Closing the iris makes the opening smaller,
+              so the light spreads wider: the star and its spikes grow. Opposite edges of the opening
+              are parallel, and their diffracted light interferes; light spread over many wavelengths
+              smooths the result.
+            </p>
+          </div>
+          <div class="btn-group" id="camera-lights" role="group" aria-labelledby="camera-light-title">
+            <button type="button" class="btn" data-camera-light="laser" aria-pressed="false">One wavelength</button>
+            <button type="button" class="btn" data-camera-light="green" aria-pressed="false">Green pixels</button>
+            <button type="button" class="btn" data-camera-light="white" aria-pressed="true">White light</button>
+          </div>
+        </div>
+      </div>
+    </section>
+    </div>
 
     <section class="views" aria-label="Visualizations">
       <figure class="view view-sensor">
@@ -176,7 +290,17 @@
         </div>
       </figure>
 
-      <figure class="view view-3d">
+      <figure class="view view-chart" id="view-chart" hidden>
+        <div class="chart-box" id="chart-host"></div>
+        <figcaption>
+          The iris’s two kinds of edge across its range. Top: how much of each the opening has; a
+          spike’s share of the light grows with the length of its edges. Bottom: the spikes turn as
+          the blades pivot. The vertical line marks the current f-number; the numbers above the top
+          chart count the spikes.
+        </figcaption>
+      </figure>
+
+      <figure class="view view-3d" id="view-3d">
         <div class="scene-box" role="img"
           aria-label="3D model of a Cassegrain telescope, not to scale, with diffraction angles exaggerated: starlight passes the struts and secondary mirror, reflects off the primary and secondary, and focuses on the sensor. Light diffracted by the selected strut lands on a line perpendicular to it.">
           <div class="scene-host" id="scene-host"></div>
@@ -200,7 +324,17 @@
   </main>
 
   <footer class="wrap site-footer">
-    <p>
+    <p id="footer-camera" hidden>
+      The iris is drawn seen from behind the lens, which is how the photo is oriented, so each spike
+      is at right angles to its edge on screen; the star matches an upright portrait photo. Blade
+      outline and mechanism traced from photos in iFixit’s
+      <a href="https://www.ifixit.com/News/119329/inside-the-tiny-unfixable-eye-iphone-18-pro-and-pro-max-teardown">Inside
+      the Tiny Unfixable Eye: iPhone 18 Pro and Pro Max Teardown</a>,
+      <a href="https://creativecommons.org/licenses/by-nc-sa/3.0/">CC BY-NC-SA 3.0</a>; changes:
+      outline traced, simplified and scaled. That data is shared under the same licence. The 4.6 mm
+      stop and 6.8 mm focal length are iFixit’s.
+    </p>
+    <p id="footer-telescope">
       The aperture is drawn as seen from the star: x right, y up, angles counter-clockwise from the
       right. Diffraction angles in the 3D view are exaggerated, and it always draws a round primary
       mirror. Roman's strut geometry is measured from its published pupil and good to about 1°.

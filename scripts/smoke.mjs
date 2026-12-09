@@ -10,7 +10,11 @@
 // JWST gives 8 (6 without struts), the strut-width slider and Apply to all
 // work, a bare square mirror 4, a bare circle 0 and Keck 6, the Light buttons
 // recompute the image, and the "?" help buttons open and close by keyboard and
-// click and describe the current preset.
+// click and describe the current preset. Then the Phone camera tab: the URL
+// hash, the iris's spike counts at the Camera app's stops (12, 6, 0), the
+// f-number slider, dragging the iris, its lights and help, the chart in place
+// of the 3D view, and the arrow keys between tabs; and that loading the page
+// at #camera opens that tab.
 // Saves a screenshot to --out (default: $TMPDIR/diffraction-spikes-smoke).
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -89,7 +93,7 @@ try {
   check(await page.isVisible('#preset-help'), 'Space opens the help');
   await help.click();
   check(!(await page.isVisible('#preset-help')), 'a click closes the help');
-  const helpBtns = page.locator('.help-btn');
+  const helpBtns = page.locator('#panel-telescope .help-btn');
   for (let i = 0; i < (await helpBtns.count()); i++) {
     const b = helpBtns.nth(i);
     await b.click();
@@ -184,13 +188,84 @@ try {
 
   await page.waitForTimeout(2000);
   await page.screenshot({ path: join(outDir, 'page.png') });
+
+  // ---- Phone camera tab
+  const camCount = () => page.textContent('#camera-spike-count');
+  const fValue = () => page.textContent('#f-number-value');
+  await page.click('#tab-camera');
+  check(/#camera$/.test(page.url()), 'the camera tab sets the URL hash');
+  check((await page.isVisible('#panel-camera')) && !(await page.isVisible('#panel-telescope')), 'the camera tab shows its panel only');
+  check((await page.isVisible('#view-chart')) && !(await page.isVisible('#view-3d')), 'the chart replaces the 3D view');
+  check((await page.locator('#tab-camera').getAttribute('aria-selected')) === 'true', 'the camera tab is selected');
+  await page.waitForFunction(() => document.querySelector('#psf-status')?.textContent === '', null, { timeout: 10000 }).catch(() => {});
+  check((await camCount()) === '12' && (await fValue()) === 'f/1.80', 'the iris opens at f/1.8 with 12 spikes');
+  check((await page.locator('#chart-host .series').count()) === 4, 'the chart draws two series in each of its two panels');
+  for (const [stop, n] of [['4', '6'], ['2.8', '6'], ['1.48', '0'], ['1.8', '12']]) {
+    const before = await psfCount();
+    await page.click(`[data-stop="${stop}"]`);
+    const done = await page
+      .waitForFunction((k) => window.__psfResults > k, before, { timeout: 10000 })
+      .then(() => true, () => false);
+    check((await camCount()) === n, `f/${stop} shows ${n} spikes`);
+    check(done, `f/${stop} computes a new image`);
+  }
+  check((await page.locator('.iris-editor .edge').count()) === 12, 'the iris draws 12 straight edges at f/1.8');
+  check((await page.locator('.iris-editor .ring-pin').count()) === 6 && (await page.locator('.iris-editor .fixed-pin').count()) === 6, 'the iris draws its 6 ring pins and 6 fixed pins');
+  const ringAt = () => page.getAttribute('.iris-editor .ring', 'transform');
+  const ring18 = await ringAt();
+  await page.click('[data-stop="4"]');
+  check((await ringAt()) !== ring18, `closing the iris turns the ring (${ring18} → ${await ringAt()})`);
+  await page.click('[data-stop="1.8"]');
+  await page.focus('#f-number');
+  await page.keyboard.press('ArrowRight');
+  check((await fValue()) !== 'f/1.80', `an arrow key steps the f-number (f/1.80 → ${await fValue()})`);
+  await page.click('[data-stop="1.8"]');
+  await page.locator('.iris-editor').scrollIntoViewIfNeeded();
+  const ib = await page.locator('.iris-editor').boundingBox();
+  const icx = ib.x + ib.width / 2;
+  const icy = ib.y + ib.height / 2;
+  await page.mouse.move(icx + ib.width * 0.3, icy);
+  await page.mouse.down();
+  for (let k = 1; k <= 8; k++) await page.mouse.move(icx + ib.width * (0.3 - 0.02 * k), icy);
+  await page.mouse.up();
+  const dragged = Number((await fValue()).slice(2));
+  check(dragged > 2.2, `dragging the iris toward its centre closes it (f/1.80 → f/${dragged})`);
+  for (const id of ['laser', 'green', 'white']) {
+    const before = await psfCount();
+    await page.click(`[data-camera-light=${id}]`);
+    const done = await page
+      .waitForFunction((k) => window.__psfResults > k, before, { timeout: 10000 })
+      .then(() => true, () => false);
+    check(done && (await page.getAttribute(`[data-camera-light=${id}]`, 'aria-pressed')) === 'true', `camera light ${id} is selected and computes a new image`);
+  }
+  const camHelp = page.locator('#panel-camera .help-btn');
+  for (let i = 0; i < (await camHelp.count()); i++) {
+    const b = camHelp.nth(i);
+    await b.click();
+    const id = await b.getAttribute('aria-controls');
+    check((await page.isVisible(`#${id}`)) && (await page.textContent(`#${id}`)).trim().length > 40, `camera help ${id} opens with text`);
+    await b.click();
+  }
+  await page.evaluate(() => document.querySelector('.views')?.scrollIntoView());
+  await page.waitForTimeout(2500);
+  await page.screenshot({ path: join(outDir, 'camera.png'), fullPage: true });
+  await page.focus('#tab-camera');
+  await page.keyboard.press('ArrowLeft');
+  check((await page.locator('#tab-telescope').getAttribute('aria-selected')) === 'true' && (await page.isVisible('#panel-telescope')), 'ArrowLeft moves to the telescope tab');
+  check(!/#camera/.test(page.url()), 'the telescope tab clears the hash');
+  check((await count()) === '6' && (await page.isVisible('#view-3d')), 'the telescope tab keeps its state (Keck, 6) and the 3D view');
+  const page2 = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  page2.on('pageerror', (e) => errors.push(e.message));
+  await page2.goto('http://localhost:4179/#camera');
+  check((await page2.isVisible('#panel-camera')) && (await page2.textContent('#camera-spike-count')) === '12', 'loading #camera opens the camera tab');
+  await page2.close();
   check(errors.length === 0, `no console or page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`);
 } finally {
   await browser.close();
   await new Promise((r) => server.httpServer.close(r));
 }
 
-console.log(`screenshot: ${join(outDir, 'page.png')}`);
+console.log(`screenshots: ${join(outDir, 'page.png')}, ${join(outDir, 'camera.png')}`);
 if (failures.length) {
   console.error(`${failures.length} check(s) failed`);
   process.exit(1);

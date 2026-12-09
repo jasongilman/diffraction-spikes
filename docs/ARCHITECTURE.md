@@ -39,6 +39,9 @@ export const DEFAULT_LIGHT: LightId;     // 'filter'
 - filter: 0.25, a typical filter (Roman's F087, F106, F129 and F158 are each about 25% wide).
 - wide: 0.73, like Roman's F146 (0.927–2.000 µm at 50% transmission, 1.073 µm wide around
   1.464 µm), from NASA's Roman WFI technical page and IPAC's Roman parameter database.
+- Camera tab (`CAMERA_LIGHT_IDS`, default `DEFAULT_CAMERA_LIGHT` = 'white', centred on
+  `CAMERA_WAVELENGTH_UM` = 0.55): laser 0 (550 nm), green 0.18 (a green pixel, about
+  500–600 nm), white 0.545 (400–700 nm).
 
 ### `config/parse.ts`
 ```ts
@@ -49,13 +52,26 @@ export const LIMITS: {
 };
 export function expandPairs(spec: PairsSpec): Strut[];
 export function normalizeAngle(deg: number): number;          // to [0, 360)
-export function sanitizeConfig(c: Partial<TelescopeConfig>): TelescopeConfig; // clamp, drop bad, max 12; aperture kept only if a known non-circle id
+export function sanitizeConfig(c: Partial<TelescopeConfig>): TelescopeConfig; // clamp, drop bad, max 12; aperture kept only if a known non-circle id; a valid iris {model: 'iphone18', rotor} is kept (rotor clamped) with obstruction 0 and no struts
 /** Parse the JSON in a `struts` attribute: either Strut[] or {aperture?, obstruction?, struts}. Throws a readable Error on bad input. */
 export function parseStrutsAttribute(json: string): Partial<TelescopeConfig>;
 ```
 `expandPairs`: spoke k (k = 0..pairs-1) at φ = rotation + k·360/pairs; emits
 `{angle: φ + splay/2, offset: +separation/2, width}` then `{angle: φ - splay/2, offset: -separation/2, width}`.
 Angles normalised to [0, 360).
+
+## data/
+
+### `data/iphone18Iris.ts` (CC BY-NC-SA 3.0, traced from iFixit's teardown photos)
+```ts
+export const IPHONE18_BLADE: { outer: Pt[]; holes: Record<…, Pt[]>; slotCenter: Pt; slotRadius: number };
+export const IPHONE18_EDGES: { long: 0; nub: 38; tipFirst: 26; tipLast: 37 }; // outline edges that can bound the opening
+export const IPHONE18_MECHANISM: { blades: 6; rotorPinRadius: 2.06; fixedPinRadius: 1.587; orientationDeg: -2.5; bladeScale: 0.94; rotorOpen: -23.3; rotorClosed: -16.243 };
+export const IPHONE18_CAMERA: { fullOpenF: 1.48; stops: [1.48, 1.8, 2.8, 4]; stopDiameterMm: 4.6; focalLengthMm: 6.8; pixelPitchUm: 1.22 };
+```
+As traced: stop radius 1, x right, y down, looking at the front of the phone; the blade in its
+own frame with the origin at its pivot hole. The header lists what is measured, estimated and
+assumed, and the licence and credit.
 
 ## physics/ (pure, DOM-free, runs in worker and in Node tests)
 
@@ -89,6 +105,40 @@ segment is its cell shrunk by gap/2 on each side. A sample's open fraction is bo
 across the cell edge nearest to it: the gap if the neighbour is a segment, everything beyond the
 segment's edge if not. Outline and segment edges share one set of directions.
 
+### `physics/iris.ts`
+```ts
+export const IRIS_LIMITS: { rotorOpen: -23.3; rotorClosed: -16.243 };  // ring angle, degrees: f/1.48 … f/4
+export const IRIS_CAMERA;                                                  // = IPHONE18_CAMERA
+export function clampRotor(rotor: number): number;
+export function irisBlades(rotor: number): Blade[];      // { pose: {pivot, fixedPin}, outer, holes }, page coordinates
+export function irisOpening(rotor: number): Opening;     // { vertices (CCW), edges: (arc | straight {blade, edge, kind, from, to, length, dir})[], area }
+export function irisFNumber(rotor: number): number;      // 1.48·sqrt(π / area)
+export function irisRotorForF(N: number): number;        // inverse (table every 0.05°, refined); N ≤ 1.48 → rotorOpen
+export function irisTable(): readonly [rotor, N][];      // every 0.05° across the travel
+export function irisFRange(): [number, number];          // [1.48, ≈4]
+export function irisSpikeGroups(o: Opening): { angle; length; strength; kind }[]; // edge directions [0,180) that make spikes
+export function irisEdgeLength(o: Opening, kind: EdgeKind): number;               // EdgeKind = 'long' | 'nub' | 'tip' | 'other'
+```
+Coordinates: the page's pupil convention, with the iris seen from **behind** the lens (looking
+out, as the photo is oriented): traced (x, y) → (−x, −y). So a spike is perpendicular to its edge
+on screen and the PSF matches an upright portrait photo. Blade k's ring pin is at radius 2.06,
+angle ψ + rotor (ψ = orientation + k·60°, as traced); its fixed pin at radius 1.587, angle ψ; the
+blade's pose puts its pivot hole on the ring pin and its big slot's centre-line circle through
+the fixed pin. The opening: 2,048 rays from the axis, each labelled with the first blade edge it
+meets inside the stop (or the stop); each run of equal labels is one edge, corners are exact line
+intersections (or line–circle where an edge meets the stop), arcs sampled every 2°. Cached per
+ring angle. Spike groups: straight edges merged within 4° (mod 180°), leaving out the rounded
+tip's facets (a curve: a faint fan) and a whole kind (long or nub) whose total length is under 5%
+of the other's, so the count is always 0, 6 or 12. The blades' holes never come within 1.19 of
+the axis, so only the outlines block light.
+
+### `physics/polygonRaster.ts`
+```ts
+export function pointInPolygon(x: number, y: number, poly: readonly Pt[]): boolean; // even-odd
+export function rasterizePolygon(poly: readonly Pt[], n: number, subRows?: number): Float32Array; // raster convention, default 16 strips per pixel
+```
+Exact coverage across x along each of `subRows` horizontal strips per pixel.
+
 ### `physics/pupil.ts`
 ```ts
 /** Transmission (0..1) at a point in pupil coordinates (mirror shape included). Exact, no anti-aliasing. */
@@ -100,6 +150,8 @@ export function rasterizePupil(config: TelescopeConfig, n: number, supersample?:
 /** Analytic area of the clear aperture ignoring strut overlaps. Round mirrors only (ignores config.aperture). */
 export function approxOpenArea(config: TelescopeConfig): number;
 ```
+With `config.iris` the mask is the iris's opening (`rasterizePolygon`, 4·supersample strips per
+pixel) and `pupilTransmissionAt` a point-in-polygon test; mirror, obstruction and struts are ignored.
 
 ### `physics/psf.ts`
 ```ts
@@ -145,6 +197,8 @@ export function spikeAngles(input: SpikeInput, tolDeg?: number): number[];
 A vane hidden entirely under a wider vane of another direction leaves the pupil (and the PSF)
 unchanged, so it does not count; visibility is tested on a grid of sample points across and
 along each vane between the obstruction and the rim, inside the mirror.
+With `config.iris`, `spikeDirections` returns the iris's `irisSpikeGroups` (as mirror directions,
+no struts) and `visibleStruts` returns [].
 
 ### `physics/sampler.ts`
 ```ts
@@ -220,6 +274,9 @@ export class SensorView {
   showExpected: boolean;              // false = photon histogram, true = expected PSF × expectedExposure
   markerAngles: number[];             // directions (deg CCW from +x) marked with ticks at the image edge
   markerColor: string;
+  markerColors: string[];             // per-marker colours (markerColor where absent)
+  scaleUnit: string;                  // scale bar unit, default 'λ/D' (the camera tab: 'µm')
+  scalePerLambdaOverD: number;        // unit per λ/D, default 1 (the camera tab: 0.55 µm × 1.48)
   /** Draw to the canvas (canvas backing store is the PSF crop size; CSS scales it). */
   render(): void;
 }
@@ -323,6 +380,17 @@ Primary (concave), Sensor) are positioned each frame from projected world points
 
 ## app/ and the page
 
+### Tabs
+Two ARIA tabs above the content, **Telescopes** (`#panel-telescope`) and **Phone camera**
+(`#panel-camera`); arrows, Home and End move between them, and the camera tab sets the URL hash
+`#camera` (`#cameras` also opens it). Each panel holds its own intro and controls card; the views
+below are shared: the sensor serves both, the 3D figure (`#view-3d`) shows on the telescope tab
+and the chart figure (`#view-chart`) on the camera tab, and the footer swaps its notes. `main.ts`
+keeps one PSF pipeline: `activeConfig()` and `activeLight()` give the tab's geometry and light,
+so switching tabs requests that tab's PSF, and a result that lands after the tab changed is dropped, never drawn; the 3D scene stops while the camera tab shows (it is
+not resized to nothing while hidden). On the camera tab the sensor's scale bar reads µm
+(`scalePerLambdaOverD` = 0.55 × 1.48) and its edge ticks mark every spike, coloured by kind.
+
 ### `index.html` + `src/main.ts`
 One static page: preamble, controls card (aperture diagram, spike-count badge, Hubble/Roman/
 JWST/Keck preset buttons, primary-mirror shape buttons, strut chip list with × remove, Add strut
@@ -376,6 +444,51 @@ vanes (which run out to the tube, the unit circle; drawn true to width but at le
 or vane (pointer captured on the SVG) moves the vane so its rim end follows the pointer, in 0.5°
 steps; offset vanes (Roman) keep their offset. Handles are `role="slider"`: arrows turn by 1°
 (Shift 15°), Delete/Backspace removes. The editor only reports intents.
+
+### `app/cameraTab.ts`
+```ts
+export const EDGE_TICK_COLORS: { long: '#338ced'; nub: '#e76624' };  // sensor ticks (the sensor is always dark)
+export class CameraTab {
+  constructor(onChange: (what: 'iris' | 'light') => void);
+  rotor: number;                       // ring angle; opens at f/1.8
+  light: LightId;                      // 'laser' | 'green' | 'white' (default)
+  config(): TelescopeConfig;           // { iris: { model: 'iphone18', rotor }, obstruction: 0, struts: [] }
+  markers(): { angles: number[]; colors: string[] };
+  spikeCount(): number;
+  setChartShown(shown: boolean): void; // the chart is built (about 0.2 s of openings) the first time
+  render(): void;
+}
+```
+Owns the camera tab's state and controls: the iris diagram, the f-number slider (200 positions
+evenly in log f-number; a drag snaps to a Camera app stop within 2 positions, a one-position
+arrow-key move never does), the stop buttons, the light buttons and the badge ("= 2 × k
+directions: … edges, opposite ones parallel", and how much edge the weaker kind has).
+
+### `app/irisEditor.ts`
+```ts
+export class IrisEditor {
+  constructor(cb: { onRotor(rotor: number): void; onDrag?(dragging: boolean): void });
+  readonly element: SVGSVGElement;
+  render(rotor: number): void;
+}
+```
+SVG of the whole mechanism from behind the lens (±2.45 stop radii): the base plate with the round
+stop, the ring (ticks every 10°, turned to ring pin 0's polar angle, so it visibly turns its 7°),
+the six blades (outline with holes, even-odd, translucent so overlaps and slots show; blade 0
+outlined to follow), the opening's long (blue) and nub (orange) edges, then the ring pins and the
+fixed pins on top. An HTML key below it (index.html) names the pins and the outlined blade. A drag
+anywhere (pointer captured) changes the opening's equivalent radius 1.48/N by the pointer's change
+in distance from the centre, so the edge follows it.
+
+### `app/irisChart.ts`
+```ts
+export class IrisChart { readonly element: HTMLDivElement; render(rotor: number): void; }
+```
+Two SVG charts sharing a log f-number axis (ticks at the Camera app's stops): the total length of
+the long and of the nub edges (mm), with the spike count across the range above it, and the
+direction of one spike of each kind in [95°, 155°). Legend, direct labels, a line and dots at the
+current f-number, a hover hairline with a tooltip, and a table of values at seven f-numbers.
+Colours `--edge-long` and `--edge-nub` (validated as a categorical pair in light and dark).
 
 ### `app/help.ts`
 ```ts
