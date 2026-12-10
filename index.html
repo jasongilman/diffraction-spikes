@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Diffraction spikes: why stars look like stars</title>
-  <meta name="description" content="An interactive explainer of how a telescope's spider vanes and mirror shape, and a camera's iris, produce diffraction spikes." />
+  <meta name="description" content="An interactive explainer of how a telescope's spider vanes and mirror shape, and a camera's iris, produce diffraction spikes, with a ripple tank showing how waves diffract around obstructions." />
   <link rel="stylesheet" href="/src/app/styles.css" />
   <script>
     // Apply the saved page theme before first paint.
@@ -28,9 +28,10 @@
   </header>
 
   <main class="wrap">
-    <div class="tabs" role="tablist" aria-label="What makes the spikes">
+    <div class="tabs" role="tablist" aria-label="Topics">
       <button type="button" class="tab" role="tab" id="tab-telescope" aria-controls="panel-telescope" aria-selected="true">Telescopes</button>
       <button type="button" class="tab" role="tab" id="tab-camera" aria-controls="panel-camera" aria-selected="false" tabindex="-1">Camera</button>
+      <button type="button" class="tab" role="tab" id="tab-diffraction" aria-controls="panel-diffraction" aria-selected="false" tabindex="-1">Diffraction</button>
     </div>
 
     <div class="tab-panel" id="panel-telescope" role="tabpanel" aria-labelledby="tab-telescope">
@@ -311,7 +312,167 @@
     </section>
     </div>
 
-    <section class="views" aria-label="Visualizations">
+    <div class="tab-panel" id="panel-diffraction" role="tabpanel" aria-labelledby="tab-diffraction" hidden>
+    <section class="intro">
+      <h1>How does an edge bend a wave?</h1>
+      <p>
+        Light is a wave, and a wave doesn’t stop cleanly at the edge of whatever blocks it. Every
+        point on a wavefront acts as a new source of little waves (Huygens’ principle). Out in the
+        open, the little waves add up to the same straight wavefront again. Next to an edge, the
+        ones that would have come from the blocked part are missing, so the wave spreads into the
+        shadow and fringes of light and dark appear beside it. This is <em>diffraction</em>. The
+        smaller the opening or obstacle compared with the wavelength, the wider the light spreads.
+      </p>
+      <p>
+        Below is a ripple tank: straight waves come in from the left and meet the obstructions you
+        place. On the right, the dashed line is a screen. The strip beside the field shows how
+        brightly the screen is lit, and the graph plots that light against height.
+      </p>
+      <p>
+        This is where diffraction spikes come from. The tank is a slice through the light, so the
+        <strong>Strut</strong> preset is a telescope strut seen end-on. It spreads light sideways,
+        at right angles to its length, and that spread light is the strut’s spike on the
+        <a href="#" data-goto-tab="telescope">Telescopes</a> tab. The edges of a camera’s iris
+        blades do the same on the <a href="#camera" data-goto-tab="camera">Camera</a> tab.
+      </p>
+    </section>
+
+    <section class="card wave-controls" aria-labelledby="wave-controls-title">
+      <h2 id="wave-controls-title" class="vh">Obstructions, wavelength and playback</h2>
+      <div class="control-group">
+        <div class="group-head">
+          <h3 id="wave-presets-title">Preset</h3>
+          <button type="button" class="help-btn" aria-expanded="false" aria-controls="wave-preset-help" aria-label="About the presets">?</button>
+        </div>
+        <div class="help" id="wave-preset-help" hidden>
+          <p id="wave-preset-note"></p>
+        </div>
+        <div class="btn-group" id="wave-presets" role="group" aria-labelledby="wave-presets-title"></div>
+        <p class="wave-edited" id="wave-edited" hidden></p>
+        <div id="wave-preset-sliders" class="wave-sliders"></div>
+        <button type="button" class="btn" id="wave-babinet" hidden></button>
+      </div>
+      <div class="control-group">
+        <div class="group-head">
+          <h3>Shapes <span class="tally" id="wave-shape-tally"></span></h3>
+          <button type="button" class="help-btn" aria-expanded="false" aria-controls="wave-shape-help" aria-label="About editing the shapes">?</button>
+        </div>
+        <div class="help" id="wave-shape-help" hidden>
+          <p>
+            Drag a shape to move it. Click it to select it (pink), then drag its square corner
+            handles to resize it, its round handle above to turn it (Shift: 15° steps), or a
+            circle’s handle to change its radius. With a shape focused, the arrow keys move it by
+            0.1 λ (Shift: 1 λ), and Delete removes it.
+          </p>
+          <p>
+            The obstructions are black: they absorb the waves that hit them, as a telescope’s struts
+            and a camera’s blades do, instead of reflecting them. A preset is only a starting
+            arrangement of shapes, and you can change any of it.
+          </p>
+        </div>
+        <div class="btn-group">
+          <button type="button" class="btn" id="wave-add-rect">Add rectangle</button>
+          <button type="button" class="btn" id="wave-add-circle">Add circle</button>
+          <button type="button" class="btn" id="wave-remove">Remove selected</button>
+          <button type="button" class="btn" id="wave-clear">Remove all</button>
+        </div>
+        <p class="wave-selected" id="wave-selected" aria-live="polite"></p>
+      </div>
+      <div class="control-group">
+        <div class="group-head">
+          <h3>Wavelength</h3>
+          <button type="button" class="help-btn" aria-expanded="false" aria-controls="wave-lambda-help" aria-label="About the wavelength">?</button>
+        </div>
+        <div class="help" id="wave-lambda-help" hidden>
+          <p>
+            Sizes are measured in wavelengths (λ), because that is what decides how far a wave
+            spreads. The shapes keep their size in the tank when you change the wavelength, so their
+            size in λ changes: try a longer wavelength with the same slit and watch the light spread
+            wider. The new wavelength sweeps in from the left.
+          </p>
+          <p id="wave-resolution-note"></p>
+        </div>
+        <div class="f-control">
+          <label for="wave-lambda">λ</label>
+          <input type="range" id="wave-lambda" min="0" max="200" step="1" />
+          <output id="wave-lambda-value" for="wave-lambda"></output>
+        </div>
+      </div>
+      <div class="control-group">
+        <div class="group-head">
+          <h3>Playback</h3>
+        </div>
+        <div class="btn-group">
+          <button type="button" class="btn btn-primary" id="wave-play">Pause</button>
+          <button type="button" class="btn" id="wave-step">Step</button>
+          <button type="button" class="btn" id="wave-restart">Restart</button>
+        </div>
+        <div class="f-control">
+          <label for="wave-speed">Speed</label>
+          <input type="range" id="wave-speed" min="0" max="200" step="1" />
+          <output id="wave-speed-value" for="wave-speed"></output>
+        </div>
+      </div>
+    </section>
+
+    <section class="wave-views" aria-label="Ripple tank and screen">
+      <div class="wave-row" id="wave-row">
+        <div class="wave-stage" id="wave-stage">
+          <div class="wave-field-box" id="wave-field-box">
+            <canvas id="wave-canvas" class="wave-canvas"></canvas>
+            <span class="wave-source overlay-text" aria-hidden="true">waves →</span>
+            <span id="wave-status" class="wave-status overlay-text"></span>
+          </div>
+          <div class="wave-strip-box">
+            <canvas id="wave-strip" class="wave-strip" width="1" height="1" role="img" aria-label="The screen, lit by the waves that reach it"></canvas>
+          </div>
+          <div class="wave-hover-tip" id="wave-hover-tip" hidden></div>
+        </div>
+        <div class="wave-graph-box" id="wave-graph-host"></div>
+      </div>
+      <p class="wave-unsupported" id="wave-unsupported" role="alert" hidden></p>
+      <div class="wave-below">
+        <div class="wave-legend" id="wave-legend"></div>
+        <div class="toolbar">
+          <div class="btn-group" role="group" aria-label="Graph">
+            <button type="button" class="btn" id="wave-log" aria-pressed="false">Log scale</button>
+            <button type="button" class="btn" id="wave-ref" aria-pressed="false">Shadow-only reference</button>
+            <button type="button" class="btn" id="wave-pin">Pin curve</button>
+            <button type="button" class="btn" id="wave-unpin">Clear pins</button>
+          </div>
+          <button type="button" class="help-btn" aria-expanded="false" aria-controls="wave-graph-help" aria-label="About the graph">?</button>
+        </div>
+        <div class="help" id="wave-graph-help" hidden>
+          <p>
+            The graph is the light on the screen, averaged over the last four wave periods, as a
+            share of what an unobstructed wave would give (the line at 1). It is faded while the
+            waves settle after a change. <strong>Log scale</strong> shows the faint fringes. <strong>Pin
+            curve</strong> keeps the current curve on the graph (up to three) so you can compare it
+            after a change, such as a different radius.
+          </p>
+          <p>
+            <strong>Shadow-only reference</strong> (dashed) is a formula, not the simulation: what
+            the screen would show if every obstruction were a flat cut-out with no depth, standing
+            at the obstructions’ right-hand edge. For slits it matches the simulation closely. For a
+            circle or a deep block it doesn’t, and the difference is what their depth and roundness
+            do to the waves.
+          </p>
+          <p>
+            Near an obstruction the pattern looks like its shadow, with fringes at the edges (the
+            near field, or Fresnel diffraction). Far away it settles into a fixed shape that only
+            spreads wider with distance (the far field, or Fraunhofer diffraction): that is the
+            pattern in textbooks, and the one a telescope focuses into a star’s image. The Fresnel
+            number a²/(λL), for an opening or obstacle of size a at distance L, says which: above 1
+            near, below 0.1 far. Drag the screen to see the change.
+          </p>
+        </div>
+        <p class="wave-readout" id="wave-readout" aria-live="polite"></p>
+        <p class="wave-note" id="wave-note"></p>
+      </div>
+    </section>
+    </div>
+
+    <section class="views" id="views" aria-label="Visualizations">
       <figure class="view view-sensor">
         <div class="sensor-box">
           <canvas id="sensor" class="sensor" width="256" height="256" role="img"></canvas>
@@ -376,6 +537,14 @@
       <a href="https://creativecommons.org/licenses/by-nc-sa/3.0/">CC BY-NC-SA 3.0</a>; changes:
       outline traced, simplified and scaled. That data is shared under the same licence. The 4.6 mm
       stop and 6.8 mm focal length are iFixit’s.</span>
+    </p>
+    <p id="footer-diffraction" hidden>
+      The tank is a 2D slice: every obstruction runs straight on out of the screen. The waves follow
+      the scalar wave equation, stepped on a grid of up to 800 × 500 cells on the GPU, with absorbing
+      layers around the field so waves leave it cleanly. The obstructions absorb the waves (a
+      matched absorber, which reflects about 6% of a wave that hits it head-on). The shadow-only
+      reference is the Rayleigh–Sommerfeld (angular spectrum) solution for a flat screen with the
+      obstructions’ outline.
     </p>
     <p id="footer-telescope">
       The aperture is drawn as seen from the star: x right, y up, angles counter-clockwise from the

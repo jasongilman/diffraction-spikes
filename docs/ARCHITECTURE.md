@@ -430,9 +430,13 @@ Primary (concave), Sensor) are positioned each frame from projected world points
 ## app/ and the page
 
 ### Tabs
-Two ARIA tabs above the content, **Telescopes** (`#panel-telescope`) and **Camera**
-(`#panel-camera`); arrows, Home and End move between them, and the camera tab sets the URL hash
-`#camera` (`#cameras` also opens it). Each panel holds its own intro and controls card; the views
+Three ARIA tabs above the content, **Telescopes** (`#panel-telescope`), **Camera**
+(`#panel-camera`) and **Diffraction** (`#panel-diffraction`); arrows, Home and End move between
+them, and the camera and diffraction tabs set the URL hash `#camera` (`#cameras` also opens it)
+and `#diffraction` (`#waves` too). The diffraction tab has its own views inside its panel: the
+shared `#views` section is hidden there and the PSF pipeline does nothing (`requestPsf` returns
+at once); `diffractionTab.setShown()` starts and stops its loop. Links with `data-goto-tab` in
+the intros switch tabs. Each panel holds its own intro and controls card; the views
 below are shared: the sensor serves both, the 3D figure (`#view-3d`) shows on the telescope tab
 and the chart figure (`#view-chart`) on the camera tab, and the footer swaps its notes. `main.ts`
 keeps one PSF pipeline: `activeConfig()` and `activeLight()` give the tab's geometry and light,
@@ -568,6 +572,67 @@ its open panel and returns focus to the button. The button is 22 px with a 36 px
 ### `app/styles.css`
 Page stylesheet; light/dark via `prefers-color-scheme` or `data-theme` on `<html>`. The sensor
 image stays dark in both themes.
+
+## waves/ (the Diffraction tab's ripple tank)
+
+All lengths in the tab are in **tank units**: the visible field is 1 high and `ASPECT` = 1.6
+wide, x from the left edge (where the waves enter), y from −0.5 at the bottom, up. Grid cells:
+Δx = 1, c = 1, Δt = `COURANT` = 0.5; cell (i, j) has its centre at tank
+((i + 0.5 − PML)/H, (j + 0.5 − PML)/H − 0.5), row 0 at the bottom.
+
+### `waves/scheme.ts`
+Constants and math shared by the GPU and CPU tanks: `COURANT`, `PML_CELLS` (32),
+`PML_SIGMA_MAX`, `PML_POWER`, `OBSTACLE_SIGMA` (0.8), `RAMP_PERIODS`, `MAX_COMPONENTS` (4);
+`pmlSigma(d)`, `pmlDepth(pos, n)`, `discreteK(λ)` (the scheme's exact plane-wave wavenumber),
+`ramp`, `componentUniform` (phase etc. computed in double precision on the CPU),
+`incidentAt(uniforms, x)`, `coverage(signedDistance)`, and `IncidentWave` (the incident wave's
+components: a change of λ fades the old wave out behind a front as the new one comes in;
+`setLambda` returns false if too many are in flight). The scheme: p = px + py at cell centres,
+vx at (i+½, j), vy at (i, j+½); scattered fields only; obstruction damping on the total field
+gives a source −σ·incident; outermost faces rigid (v = 0).
+
+### `waves/stepper.ts`
+`CpuTank(width, height, λcells)`: the same scheme on Float64Arrays, `mask`, `step()`,
+`total(i, j)`, `scattered(i, j)`. For tests only.
+
+### `waves/gpuSim.ts`
+`unsupportedReason(gl)` (null, or why: no WebGL2 or no `EXT_color_buffer_float`) and
+`GpuTank(gl, width, height, λcells)`: RGBA32F ping-pong state (px, py, vx, vy), an R32F mask,
+velocity and pressure passes per `step()`, `accumulateScreen(col, weight)` (adds weight·p² per
+visible row into a 1-row texture), `readAccum()`, `clearAccum()`, `setMask`, `setLambda`,
+`restart`, `resize`, and `render(w, h, colors, scale)` (bilinear field, incident added
+analytically, obstructions filled).
+
+### `waves/shapes.ts`
+`Shape` = `RectShape {x, y, w (along x), h (along y), angle°}` | `CircleShape {x, y, r}`;
+`signedDistance`, `halfExtents`, `rasterize(shapes, grid)` (antialiased coverage),
+`hitTest`, `blockedIntervals` / `openIntervals` (projection onto y), `xExtent`; presets:
+`PRESET_IDS`, `PRESET_SPECS` (label and sliders, ranges in λ), `defaultParams(λ)`,
+`fitParams(id, p)` (slits fitted within 0.9 of the height with a bar between them),
+`buildPreset(id, p)`, `sameShapes`. Barriers stand at `BARRIER_X` = 0.48, `BARRIER_DEPTH` = 0.02
+deep, and reach ±0.8, through the absorbing layers at every grid size.
+
+### `waves/shadowReference.ts`
+`shadowReference(shapes, λ, screenX, rows)`: intensity per row of the thin-screen
+(angular-spectrum) solution, relative to the unobstructed wave; 1s without shapes.
+
+### `waves/readout.ts`
+`centralBand(data, row)` (nearest bright band and its dark fringes) and
+`fresnel(shapes, λ, distance)` (a²/(λL) for the widest bounded opening, else obstruction; null
+for an edge).
+
+### `waves/fieldView.ts`, `waves/waveGraph.ts`
+The SVG overlay on the field (outlines, handles, screen line, hover line; pointer and keyboard
+editing through callbacks) and the graph (`WaveGraph`, vertical beside the field or horizontal
+below it) and `drawStrip`.
+
+### `app/diffractionTab.ts`
+`DiffractionTab({reducedMotion})` with `setShown(bool)` and `readTheme()`. Owns the shapes,
+preset and parameters, λ, the screen, playback, the `GpuTank`, the measurement (one GPU
+accumulation per period, split exactly at period boundaries; a ring of the last 4 periods; a
+settle time after each change, from the distance the change has to travel to the screen), the
+optional reference, pins, readout and adaptive resolution. It writes `data-steps`, `data-grid`,
+`data-settled`, `data-shapes` and `data-ref-rms` on `#wave-stage` for the smoke test.
 
 ## Build
 `npm run build` → `dist/` (static site; three.js and the PSF worker bundled, the worker

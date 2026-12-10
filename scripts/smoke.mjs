@@ -15,7 +15,11 @@
 // f-number slider, dragging the iris, its lights and help, the chart in place
 // of the 3D view; the lens iris (even and odd blade counts, curved blades:
 // a glow at f/2.8, soft spikes at f/8) and back; the arrow keys between
-// tabs; and that loading the page at #camera opens that tab.
+// tabs; and that loading the page at #camera opens that tab. Then the
+// Diffraction tab: the URL hash, the ripple tank running, Pause and Step, the
+// default single slit settling close to the shadow-only reference, preset
+// sliders, dragging a circle, moving the screen, the strut/slit swap, the log
+// scale, pinning a curve, and loading the page at #diffraction.
 // Saves a screenshot to --out (default: $TMPDIR/diffraction-spikes-smoke).
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -292,13 +296,83 @@ try {
   await page2.goto('http://localhost:4179/#camera');
   check((await page2.isVisible('#panel-camera')) && (await page2.textContent('#camera-spike-count')) === '12', 'loading #camera opens the camera tab');
   await page2.close();
+
+  // ---- Diffraction tab
+  await page.focus('#tab-camera');
+  await page.keyboard.press('ArrowRight');
+  check((await page.locator('#tab-diffraction').getAttribute('aria-selected')) === 'true' && (await page.isVisible('#panel-diffraction')), 'ArrowRight from the camera tab opens the diffraction tab');
+  check(/#diffraction$/.test(page.url()), 'the diffraction tab sets the URL hash');
+  check(!(await page.isVisible('#views')) && (await page.isVisible('#wave-canvas')), 'the diffraction tab shows its own views instead of the sensor');
+  const wave = (k) => page.evaluate((key) => document.getElementById('wave-stage').dataset[key], k);
+  // Software WebGL is slow: run at full speed.
+  await page.$eval('#wave-speed', (el) => { el.value = el.max; el.dispatchEvent(new Event('input', { bubbles: true })); });
+  await page.evaluate(() => document.getElementById('wave-stage')?.scrollIntoView());
+  const s0 = Number(await wave('steps'));
+  await page.waitForTimeout(1500);
+  check(Number(await wave('steps')) > s0, 'the ripple tank is running');
+  await page.click('#wave-ref');
+  await page.waitForFunction(() => document.getElementById('wave-stage').dataset.settled === 'true', null, { timeout: 240000 });
+  const rms = Number(await wave('refRms'));
+  check(rms > 0 && rms < 0.15, `the settled single slit matches the shadow-only reference (RMS difference ${rms})`);
+  const peakRow = await page.evaluate(() => {
+    const p = document.querySelector('.wave-graph-svg .measured').getAttribute('d').split(/[ML]/).filter(Boolean).map((t) => t.split(',').map(Number));
+    let best = p[0];
+    for (const q of p) if (q[0] > best[0]) best = q;
+    return best[1] / document.querySelector('.wave-graph-svg').getBoundingClientRect().height;
+  });
+  check(Math.abs(peakRow - 0.5) < 0.03, 'the single slit is brightest on the axis');
+  await page.click('#wave-play');
+  const p0 = Number(await wave('steps'));
+  await page.waitForTimeout(500);
+  const p1 = Number(await wave('steps'));
+  check(p0 === p1 && (await page.textContent('#wave-play')) === 'Play', 'Pause stops the waves');
+  await page.click('#wave-step');
+  await page.waitForTimeout(200);
+  check(Number(await wave('steps')) > p1, 'Step advances them while paused');
+  await page.click('#wave-play');
+  await page.$eval('#wave-param-gap', (el) => { el.value = '40'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+  await page.waitForTimeout(300);
+  check((await page.locator('.wave-graph-svg .measured.settling').count()) === 1 && (await wave('settled')) === 'false', 'a new slit width resets the measurement');
+  const gapText = await page.textContent('#wave-param-gap + output');
+  await page.click('#wave-babinet');
+  check(
+    (await page.locator('[data-wave-preset=strut]').getAttribute('aria-pressed')) === 'true' && (await page.textContent('#wave-param-width + output')) === gapText,
+    `the swap button loads a strut of the same width (${gapText})`,
+  );
+  await page.click('[data-wave-preset=circle]');
+  check((await wave('shapes')) === '1' && (await page.isVisible('#wave-param-radius')), 'the Circle preset loads one circle with a radius slider');
+  await page.locator('#wave-field-box').scrollIntoViewIfNeeded();
+  const box = await page.locator('#wave-field-box').boundingBox();
+  // The circle sits 30% across, on the centre line.
+  await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.5);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.4, { steps: 5 });
+  await page.mouse.up();
+  check((await page.isVisible('#wave-edited')) && (await page.locator('[data-wave-preset=circle]').getAttribute('aria-pressed')) === 'false', 'dragging the circle moves it and marks the preset edited');
+  check((await page.textContent('#wave-selected')).includes('circle'), 'the dragged circle is selected');
+  const label0 = await page.textContent('.screen-label');
+  await page.focus('.screen-line');
+  await page.keyboard.press('Shift+ArrowLeft');
+  check((await page.textContent('.screen-label')) !== label0, 'the arrow keys move the screen');
+  const d0 = await page.getAttribute('.wave-graph-svg .measured', 'd').catch(() => null);
+  await page.click('#wave-log');
+  const d1 = await page.getAttribute('.wave-graph-svg .measured', 'd').catch(() => null);
+  check((await page.getAttribute('#wave-log', 'aria-pressed')) === 'true' && d0 !== d1, 'Log scale redraws the graph');
+  await page.click('#wave-pin');
+  check((await page.textContent('#wave-legend')).includes('Pinned: circle r ='), 'Pin curve keeps the curve, labelled with the radius');
+  await page.screenshot({ path: join(outDir, 'diffraction.png'), fullPage: true });
+  const page3 = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  page3.on('pageerror', (e) => errors.push(e.message));
+  await page3.goto('http://localhost:4179/#diffraction');
+  check((await page3.isVisible('#panel-diffraction')) && (await page3.isVisible('#wave-canvas')), 'loading #diffraction opens the diffraction tab');
+  await page3.close();
   check(errors.length === 0, `no console or page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`);
 } finally {
   await browser.close();
   await new Promise((r) => server.httpServer.close(r));
 }
 
-console.log(`screenshots: ${join(outDir, 'page.png')}, ${join(outDir, 'camera.png')}, ${join(outDir, 'lens.png')}`);
+console.log(`screenshots: ${['page', 'camera', 'lens', 'diffraction'].map((n) => join(outDir, `${n}.png`)).join(', ')}`);
 if (failures.length) {
   console.error(`${failures.length} check(s) failed`);
   process.exit(1);
