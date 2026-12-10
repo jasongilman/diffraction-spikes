@@ -381,6 +381,42 @@ Slow designs (small obstruction, long EFL) get a smaller tilt, so their landing 
 (≈0.17–0.32 on the sensor); every drawn diffracted ray reaches the sensor on the ±n line
 (tested for obstruction 0–0.9, offset and paired vanes).
 
+### `view3d/strutFan.ts` (pure math, no three.js, unit-tested)
+The One strut tab's geometry (docs/STRUT_TAB_SPEC.md §4). Light travels along +x; world z is
+pupil x, world y is pupil y.
+```ts
+export const STRUT_SCENE: { starX; beamStartX; strutX: -1.2; lensX: 0; screenX: 3.2; lensRadius; screenHalf; imageRadius: 1; imageLambdaD: 64; waveSpacing; waveSpeed };
+export const FOCAL: number;                              // screenX − lensX
+export const STRUT_WIDTH: { min: 0.035; max: 0.3; start: 0.05 };
+export function spreadLambdaD(width: number): number;    // 2 / width: the spike's first dark gap, λ/w, in λ/D
+export function fanReach(width: number): number;         // where it lands on the screen (≤ imageRadius)
+export function fanHalfAngle(width: number): number;     // atan(fanReach / FOCAL)
+export function fanOpacity(width: number): number;
+export function strutAxes(angleDeg: number): { ux; uy; nx; ny };
+export function fanShape(angleDeg: number, width: number): FanShape; // wedge strut→lens (±β along n) + hull lens→spike (±reach along n), as triangles
+export function beamRadius(x: number, focus: number): number;       // 1 before the lens; a cone closing at the screen as focus → 1
+export function wavefrontPositions(t: number): number[];
+```
+
+### `view3d/strutScene.ts`
+```ts
+export type StrutCamera = 'overview' | 'along' | 'across' | 'screen';
+export type StrutStep = 1 | 2 | 3 | 4 | 5;
+export class StrutScene {
+  constructor(host: HTMLElement, options: { theme: ThemeMode; reducedMotion?: boolean });
+  readonly supported: boolean; onUnsupported: (() => void) | null;
+  setStrut(angleDeg: number, width: number): void;
+  setStep(step: StrutStep, camera: StrutCamera): void;  // fades the lens and strut in or out, tweens the camera
+  setCameraPreset(p: StrutCamera): void;
+  setImage(canvas: HTMLCanvasElement): void; imageChanged(): void; // the screen's texture
+  setPaused(paused: boolean): void; setTheme(t: ThemeMode): void;
+  start(): void; stop(): void; resize(w: number, h: number): void; renderOnce(): void; dispose(): void;
+}
+```
+No rays: the beam is a translucent cylinder/cone, wavefronts are shader discs (rim + faint fill,
+the strut's shadow cut out past the strut), and the fan is one translucent mesh with bands that
+move with the wavefronts. DOM labels appear with the step that introduces their part.
+
 ### `view3d/cameras.ts`
 ```ts
 export interface SceneBounds { zMin: number; rings: number[]; radius: number; starZ: number; starRadius: number }
@@ -430,12 +466,13 @@ Primary (concave), Sensor) are positioned each frame from projected world points
 ## app/ and the page
 
 ### Tabs
-Three ARIA tabs above the content, **Telescopes** (`#panel-telescope`), **Camera**
-(`#panel-camera`) and **Diffraction** (`#panel-diffraction`); arrows, Home and End move between
-them, and the camera and diffraction tabs set the URL hash `#camera` (`#cameras` also opens it)
-and `#diffraction` (`#waves` too). The diffraction tab has its own views inside its panel: the
-shared `#views` section is hidden there and the PSF pipeline does nothing (`requestPsf` returns
-at once); `diffractionTab.setShown()` starts and stops its loop. Links with `data-goto-tab` in
+Four ARIA tabs above the content, **Telescopes** (`#panel-telescope`), **Camera**
+(`#panel-camera`), **Diffraction** (`#panel-diffraction`) and **One strut** (`#panel-strut`);
+arrows, Home and End move between them, and the other tabs set the URL hash `#camera`
+(`#cameras` also opens it), `#diffraction` (`#waves` too) and `#strut` (`#one-strut` too). The
+diffraction and one-strut tabs have their own views inside their panels: the shared `#views`
+section is hidden there and the PSF pipeline does nothing (`requestPsf` returns at once);
+`diffractionTab.setShown()` and `strutTab.setShown()` start and stop their loops. Links with `data-goto-tab` in
 the intros switch tabs. Each panel holds its own intro and controls card; the views
 below are shared: the sensor serves both, the 3D figure (`#view-3d`) shows on the telescope tab
 and the chart figure (`#view-chart`) on the camera tab, and the footer swaps its notes. `main.ts`
@@ -479,6 +516,20 @@ The 3D scene ignores `cfg.aperture` and draws a round primary; its label says so
 - Pauses when the views leave the viewport or the tab is hidden; starts paused under
   `prefers-reduced-motion`. Page theme (auto/light/dark, saved in localStorage) is applied to
   the CSS and the 3D scene.
+
+### `app/strutTab.ts`
+```ts
+export class StrutTab {
+  constructor(options: { theme: ThemeMode; reducedMotion?: boolean });
+  setShown(shown: boolean): void;   // creates the scene on first show, starts/stops its loop, requests images
+  setTheme(t: ThemeMode): void;
+}
+export function colourImage(psf: PsfResult): HTMLCanvasElement; // log stretch over 5 decades, STAR_LUT
+```
+Owns the walkthrough, the opening SVG (drag to turn), the image canvas (also the 3D screen's
+texture) and its own `PsfClient`. Images are computed once per width with the strut along 0°
+and rotated for other angles (exact: round opening, strut through the centre); the clear
+opening's image once. A width change shows the nearest cached image until its own lands.
 
 ### `app/strutEditor.ts`
 ```ts
