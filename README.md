@@ -1,9 +1,10 @@
 # Diffraction spikes
 
-A single web page that explains **how diffraction spikes form**, in two tabs: **Telescopes**
-(reflecting telescopes' struts and mirror edges) and **Camera** (a camera's iris: the six-blade
+A single web page that explains **how diffraction spikes form**, in three tabs: **Telescopes**
+(reflecting telescopes' struts and mirror edges), **Camera** (a camera's iris: the six-blade
 iris of the iPhone 18 Pro's main camera, or a lens iris of 3 to 12 straight or curved blades; see
-[Camera](#camera)). The tab is kept in the URL (`#camera` for the camera tab).
+[Camera](#camera)) and **Diffraction** (a ripple tank of waves meeting obstructions; see
+[Diffraction](#diffraction)). The tab is kept in the URL (`#camera`, `#diffraction`).
 
 **Live page:** https://jasongilman.github.io/diffraction-spikes/
 
@@ -123,6 +124,52 @@ how a photo is oriented. Then each spike is at right angles to its edge on scree
 telescope tab, and the simulated star matches an upright photo (for the iPhone, a portrait one).
 (The traced iPhone data looks at the front of the phone with y down; turning it 180° gives this
 view with y up.)
+
+### Diffraction
+
+The third tab is a ripple tank: straight waves of one wavelength come in from the left, meet the
+obstructions, and light a screen on the right. It shows how an edge bends a wave, which is where
+every spike on the other two tabs comes from. The full spec is in
+[docs/DIFFRACTION_TAB_SPEC.md](docs/DIFFRACTION_TAB_SPEC.md).
+
+- **Controls:** **Preset** buttons load a starting arrangement of shapes: **Single slit** (the
+  default), **Double slit**, **Grating**, **Edge**, **Circle**, **Block** and
+  **Open**. Until you edit the shapes by hand, sliders set the preset's sizes in wavelengths
+  (slit width, spacing, number of slits, radius, side). **Add rectangle** and **Add circle** add
+  shapes (up to 24); drag a shape to move it, and the selected (pink) one's handles to resize or
+  turn it; the arrow keys move a focused shape by 0.1 λ (Shift: 1 λ) and Delete removes it.
+  **Wavelength** (2–8% of the tank's height; the shapes keep their size in the tank, so their
+  size in λ changes, and the new wave sweeps in from the left). **Playback**: Pause/Play (Space on
+  the field), Step, Restart and a Speed slider (×0.25 to ×4; at ×1 the waves cross the tank in
+  about 8 s).
+- **Views:** the wave field (crests orange, troughs blue, obstructions solid), a dashed screen
+  line you can drag, the glowing strip of light on the screen beside it, and a graph of that
+  light against height, row for row with the field (below it on narrow screens). The graph
+  averages the last four wave periods, is faded while the waves settle after a change, and has
+  **Log scale**, an optional dashed **Shadow-only reference** (off by default), and **Pin curve**
+  (up to three, labelled, e.g. "circle r = 2.0 λ") to compare a change such as a new radius. A
+  readout gives the screen's distance and Fresnel number (near field, far field or between) and
+  the light on the selected shape's axis and the width of the nearest bright band.
+
+**The model** (`src/waves/`): the 2D scalar wave equation on a staggered grid (up to 800 × 500
+cells, plus 32-cell absorbing layers), stepped on the GPU in WebGL2 float textures. The tank is
+a slice, so each obstruction runs straight on out of the screen: a telescope strut seen end-on
+is a circle (a round rod) or a thin rectangle (a flat vane). The incident plane wave is known in closed form and only the scattered field is stepped
+(scattered-field formulation), so an unobstructed wave stays exactly flat; split-field PMLs
+absorb what leaves the field, and a y-PML leaves the plane wave untouched. Obstructions are a
+*matched absorber* (the same damping on pressure and velocity): black, like struts and iris
+blades, reflecting about 6% of the amplitude of a wave that hits them head-on. The screen
+averages p² over whole periods on the GPU and is read back once a period. A CPU copy of the
+scheme (`src/waves/stepper.ts`) runs the tests. The grid steps down to 640 × 400 or 480 × 300
+cells if the animation drops below 45 frames per second, keeping at least 8 cells per
+wavelength.
+
+The **shadow-only reference** is a formula, not the simulation: the shapes are flattened into
+one cut-out at their right-hand edge (a height is blocked if any shape covers it), and the
+angular-spectrum method carries the plane wave through it to the screen exactly
+(Rayleigh–Sommerfeld). For slits it matches the simulation (the smoke test checks the default
+slit to within 15% RMS); for circles and deep blocks the difference is what their roundness and
+depth do.
 
 ### Exposure and display
 
@@ -328,6 +375,10 @@ to `main` deploys `dist/` to GitHub Pages. The build uses a relative base (`base
 repository's **Settings → Pages**, set **Source** to **GitHub Actions**.
 
 ## Later
+
+- **Scattered light on the Diffraction tab:** a switch to show only the light the obstructions
+  scatter, without the unblocked wave (the simulation already steps it separately). With it, a
+  strut's pattern would be exactly a slit's (Babinet), as a telescope's focus separates them.
 
 - **Mirror shape in 3D:** draw square, hexagonal and segmented primaries in the 3D view, which
   still shows a round one.
