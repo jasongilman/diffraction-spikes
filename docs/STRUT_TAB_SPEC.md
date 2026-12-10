@@ -170,13 +170,39 @@ that introduces their part.
 - **Pause motion** stops the wavefronts and bands (starts paused under
   `prefers-reduced-motion`). The loop runs while the tab is shown and on screen.
 
+### Turning the view
+
+Dragging a 3D view on a flat screen is a poor way to ask for a 3D turn, so the view carries two
+sliders on its own edges: **Turn** along the bottom (−180° to 180°, about the vertical; 0 looks at
+the light's path square-on from the side, and positive brings the star toward you, as dragging
+right does) and **Tilt** up the right-hand side (−85° to 85°, the angle above the horizontal).
+They keep the camera's distance and target, and they follow the camera however it moves
+(dragging, the camera buttons, a step's tween). Turning the view by hand releases the camera
+button, and the note says it is your own view.
+
+### Only the strut's light
+
+A **Show** switch: **All the light** or **Only the strut's light**. The second hides the gold
+beam and the focus glow, and draws each wavefront only where the strut blocks it (a gold strip up
+to the strut, labelled "Light the strut blocks"), so all that is left is the strip, its fan and
+the spike. The flat image (and the 3D screen) shows the strut's own light: by Babinet's
+principle, the field with the strut is the clear opening's field minus the field of the strip
+the strut blocks, so the strut's own light is the far-field pattern of that strip, treated as an
+opening. It is computed exactly in the strut's direction and by the midpoint rule across it
+(`physics/strutLight.ts`, a few ms, no worker), on the same brightness scale as the full image
+(both relative to the clear opening's peak). Its spike matches the full image's (tested to 15%
+from 15 to 50 λ/D out); its centre is far fainter, because the bright dot was the starlight.
+Choosing it before step 3 goes to step 3; going back before step 3 turns it off.
+
 ## 8. Implementation
 
 - `src/view3d/strutFan.ts` (pure, no three.js, unit-tested): the scene's constants, the fan's
   reach ρ(w), its half-angle, the wedge and hull vertices for a strut angle and width.
 - `src/view3d/strutScene.ts`: `StrutScene` (three.js), the same shape as `TelescopeScene`:
   `setStrut(angle, width)`, `setStep(step)`, `setImage(canvas)`, `setCameraPreset`, `setTheme`,
-  `start/stop`, `resize`, `dispose`, `supported`, DOM labels.
+  `getOrbit/setOrbit` and `onOrbitChange`/`onUserMove` (the turn and tilt sliders),
+  `setStrutOnly`, `start/stop`, `resize`, `dispose`, `supported`, DOM labels.
+- `src/physics/strutLight.ts` (pure, tested): the strut's own light, by Babinet's principle.
 - `src/app/strutTab.ts`: `StrutTab` owns the tab's state, the walkthrough, the panels and the
   PSF requests; `setShown(shown)` starts and stops its loop, `setTheme(mode)` recolours.
 - `main.ts`: a fourth tab, hash `#strut` (`#one-strut` too); the shared views are hidden there,

@@ -98,13 +98,14 @@ const MIN_DRAWN_WIDTH = 0.02;
 const RING_OUTER = 1.32;
 const LABEL_MIN_WIDTH = 380;
 
-type LabelKey = 'light' | 'star' | 'opening' | 'strut' | 'shadow' | 'fan' | 'lens' | 'screen' | 'spike';
+type LabelKey = 'light' | 'star' | 'opening' | 'strut' | 'shadow' | 'strip' | 'fan' | 'lens' | 'screen' | 'spike';
 const LABEL_TEXT: Record<LabelKey, string> = {
   light: 'light →',
   star: 'Star',
   opening: 'Opening',
   strut: 'Strut',
   shadow: 'Shadow',
+  strip: 'Light the strut blocks',
   fan: 'Spread light (fan)',
   lens: 'Lens',
   screen: 'Screen',
@@ -119,6 +120,7 @@ const LABEL_STEP: Record<LabelKey, StrutStep> = {
   lens: 2,
   strut: 3,
   shadow: 3,
+  strip: 3,
   fan: 3,
   spike: 4,
 };
@@ -144,6 +146,7 @@ const WAVE_FRAGMENT = /* glsl */ `
   uniform float cut;
   uniform vec2 normal;
   uniform float halfWidth;
+  uniform float only;
   varying vec2 vLocal;
   varying float vX;
   void main() {
@@ -152,9 +155,14 @@ const WAVE_FRAGMENT = /* glsl */ `
     float rim = smoothstep(0.86, 0.99, r) * (1.0 - smoothstep(0.99, 1.0, r));
     float a = 0.16 + 0.84 * rim;
     a *= smoothstep(startX, startX + 0.6, vX) * (1.0 - smoothstep(endX - 0.35, endX, vX));
-    if (vX > strutX + 0.03) {
-      float d = abs(dot(vLocal, normal));
-      a *= 1.0 - cut * (1.0 - smoothstep(halfWidth, halfWidth + 0.012, d));
+    float d = abs(dot(vLocal, normal));
+    float inStrip = 1.0 - smoothstep(halfWidth, halfWidth + 0.012, d);
+    if (only > 0.5) {
+      // Only the strut's light: the strip of each wavefront that the strut blocks, up to the strut.
+      if (vX > strutX + 0.03) discard;
+      a = inStrip * smoothstep(startX, startX + 0.6, vX) / max(opacity, 0.01);
+    } else if (vX > strutX + 0.03) {
+      a *= 1.0 - cut * inStrip;
     }
     if (a < 0.003) discard;
     gl_FragColor = vec4(color, a * opacity);
@@ -246,6 +254,9 @@ export class StrutScene {
   private strutShown = 0;
   private builtFocus = -1;
   private paused = false;
+  /** Show only the strut's light: hide the starlight beam, keep the strip the strut blocks and its fan. */
+  private strutOnly = false;
+  private lastOrbit = { azimuth: NaN, elevation: NaN };
   private simTime = 0.3;
 
   private readonly mats = {
@@ -273,6 +284,7 @@ export class StrutScene {
         cut: { value: 0 },
         normal: { value: new Vector2(0, 1) },
         halfWidth: { value: 0.025 },
+        only: { value: 0 },
       },
     }),
     fan: new ShaderMaterial({
@@ -530,6 +542,61 @@ export class StrutScene {
     this.updateMoving();
     this.renderer.render(this.scene, this.camera);
     this.placeLabels();
+    this.emitOrbit();
+  }
+
+  /** Called (at most once per frame) when the camera's turn or tilt changes, by any means. */
+  onOrbitChange: ((orbit: { azimuth: number; elevation: number }) => void) | null = null;
+
+  /**
+   * The camera's direction from the point it looks at, in degrees. Turn
+   * (azimuth) is about the vertical: 0 looks at the light's path square-on
+   * from the side, with the screen on the right; positive turns the scene so
+   * the star comes toward the viewer (as dragging right does). Tilt
+   * (elevation) is the angle above the horizontal.
+   */
+  getOrbit(): { azimuth: number; elevation: number } {
+    const o = this.camera.position.clone().sub(this.controls?.target ?? new Vector3());
+    const r = o.length() || 1;
+    return {
+      azimuth: -(Math.atan2(o.x, o.z) * 180) / Math.PI,
+      elevation: (Math.asin(Math.max(-1, Math.min(1, o.y / r))) * 180) / Math.PI,
+    };
+  }
+
+  /** Put the camera at this turn and tilt, keeping its distance and target. */
+  setOrbit(azimuthDeg: number, elevationDeg: number): void {
+    if (!this.renderer || !this.controls) return;
+    this.tween.cancel();
+    this.userMoved = true;
+    this.onUserMove?.();
+    const target = this.controls.target;
+    const r = this.camera.position.distanceTo(target);
+    const az = (-azimuthDeg * Math.PI) / 180;
+    const el = (Math.max(-85, Math.min(85, elevationDeg)) * Math.PI) / 180;
+    this.camera.position.set(
+      target.x + r * Math.cos(el) * Math.sin(az),
+      target.y + r * Math.sin(el),
+      target.z + r * Math.cos(el) * Math.cos(az),
+    );
+    this.camera.lookAt(target);
+    this.controls.update();
+    this.requestRender();
+  }
+
+  setStrutOnly(on: boolean): void {
+    if (!this.renderer) return;
+    this.strutOnly = on;
+    this.updateFades(0);
+    this.requestRender();
+  }
+
+  private emitOrbit(): void {
+    if (!this.onOrbitChange) return;
+    const o = this.getOrbit();
+    if (Math.abs(o.azimuth - this.lastOrbit.azimuth) < 0.05 && Math.abs(o.elevation - this.lastOrbit.elevation) < 0.05) return;
+    this.lastOrbit = o;
+    this.onOrbitChange(o);
   }
 
   dispose(): void {
@@ -572,7 +639,11 @@ export class StrutScene {
   private readonly onControlsStart = (): void => {
     this.userMoved = true;
     this.tween.cancel();
+    this.onUserMove?.();
   };
+
+  /** Called when the reader turns the view by hand (dragging, or the turn and tilt sliders). */
+  onUserMove: (() => void) | null = null;
 
   private showFallback(err: unknown): void {
     const div = document.createElement('div');
@@ -655,7 +726,9 @@ export class StrutScene {
     this.mats.lens.opacity = 0.28 * lens;
     this.mats.lensRim.opacity = lens;
     this.mats.focus.opacity = lens;
-    this.focusSpot.visible = lens > 0.001;
+    this.focusSpot.visible = lens > 0.001 && !this.strutOnly;
+    this.beamBefore.visible = this.beamAfter.visible = !this.strutOnly;
+    this.mats.wave.uniforms.only.value = this.strutOnly ? 1 : 0;
     const focus = Math.round(lens * 100) / 100;
     if (focus !== this.builtFocus) {
       this.builtFocus = focus;
@@ -814,6 +887,8 @@ export class StrutScene {
         const x = (strutX + lensX) / 2;
         return new Vector3(x, 0.55 * bu, 0.55 * au);
       }
+      case 'strip':
+        return new Vector3(strutX - 0.45, 0.7 * bu, 0.7 * au);
       case 'fan': {
         const x = strutX + 0.75 * (lensX - strutX);
         const s = 0.75 * shape.beta + 0.02;
@@ -841,7 +916,12 @@ export class StrutScene {
     const items: { el: HTMLElement; x: number; y: number }[] = [];
     for (const [key, el] of this.labels) {
       const a = LABEL_STEP[key] <= this.step ? this.anchor(key) : null;
-      if (!a || (key === 'lens' && this.lensShown < 0.5) || (LABEL_STEP[key] >= 3 && this.strutShown < 0.5)) {
+      const hidden =
+        (key === 'lens' && this.lensShown < 0.5) ||
+        (LABEL_STEP[key] >= 3 && this.strutShown < 0.5) ||
+        (key === 'shadow' && this.strutOnly) ||
+        (key === 'strip' && !this.strutOnly);
+      if (!a || hidden) {
         el.style.display = 'none';
         continue;
       }

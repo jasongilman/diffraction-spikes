@@ -512,11 +512,19 @@
         <div class="scene-box strut-scene-box" id="strut-scene-box" role="img"
           aria-label="3D view, not to scale: starlight travels left to right through a round opening with one strut across it, then a lens, onto a screen. The strut spreads light into a flat fan at right angles to itself, which the lens turns into a spike through the star.">
           <div class="scene-host" id="strut-scene-host"></div>
-          <div class="scene-label" aria-hidden="true">Not to scale · angles exaggerated</div>
+          <div class="scene-label strut-scene-label" aria-hidden="true">Not to scale · angles exaggerated</div>
+          <div class="orbit-slider orbit-turn">
+            <label for="strut-turn">Turn</label>
+            <input type="range" id="strut-turn" min="-180" max="180" step="1" value="0" />
+          </div>
+          <div class="orbit-slider orbit-tilt">
+            <label for="strut-tilt">Tilt</label>
+            <input type="range" id="strut-tilt" min="-85" max="85" step="1" value="0" />
+          </div>
         </div>
         <figcaption>
           <span id="strut-camera-note" class="camera-explain" aria-live="polite"></span>
-          <span>Drag to orbit, scroll or pinch to zoom.</span>
+          <span>Turn and tilt the view with the sliders on its edges, or drag it; scroll or pinch to zoom.</span>
         </figcaption>
         <div class="toolbar">
           <span class="label">3D camera</span>
@@ -528,6 +536,14 @@
           </div>
           <button type="button" class="btn" id="strut-pause">Pause motion</button>
         </div>
+        <div class="toolbar">
+          <span class="label">Show</span>
+          <div class="btn-group" role="group" aria-label="Which light to show">
+            <button type="button" class="btn" data-strut-show="all" aria-pressed="true">All the light</button>
+            <button type="button" class="btn" data-strut-show="strut" aria-pressed="false">Only the strut’s light</button>
+          </div>
+        </div>
+        <p class="strut-show-note" id="strut-show-note" aria-live="polite"></p>
       </figure>
       <div class="strut-side">
         <figure class="view strut-flat">
@@ -539,7 +555,7 @@
             <canvas id="strut-image" class="strut-image" width="256" height="256" role="img"></canvas>
             <span id="strut-status" class="overlay-text strut-status" aria-live="off"></span>
           </div>
-          <figcaption>The image on the screen, computed (log scale). Pink ticks: where the fan’s edges land.</figcaption>
+          <figcaption id="strut-image-caption"></figcaption>
         </figure>
       </div>
     </section>

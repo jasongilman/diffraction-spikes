@@ -20,7 +20,8 @@
 // default single slit settling close to the shadow-only reference, preset
 // sliders, dragging a circle, moving the screen, the log scale, pinning a curve, and loading the page at #diffraction.
 // Then the One strut tab: the URL hash, the 3D scene moving, the walkthrough, turning the strut (slider
-// and drag) without a recompute, the width slider recomputing, the camera buttons, and loading #strut.
+// and drag) without a recompute, the width slider recomputing, the camera buttons, the turn and tilt
+// sliders, Only the strut's light, and loading #strut.
 // Saves a screenshot to --out (default: $TMPDIR/diffraction-spikes-smoke).
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -402,6 +403,28 @@ try {
   check(/^0\.1\d* R$/.test(await page.textContent('#one-strut-width-value')), 'the width slider recomputes the image');
   await page.click('[data-strut-camera=across]');
   check((await page.getAttribute('[data-strut-camera=across]', 'aria-pressed')) === 'true', 'the camera buttons switch the 3D view');
+  await page.waitForTimeout(1200);
+  const viewA = await page.locator('#strut-scene-box').screenshot();
+  await page.$eval('#strut-turn', (el) => { el.value = '70'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+  await page.$eval('#strut-tilt', (el) => { el.value = '40'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+  await page.waitForTimeout(300);
+  check(
+    (await page.inputValue('#strut-turn')) === '70' && (await page.inputValue('#strut-tilt')) === '40' && (await page.locator('[data-strut-camera][aria-pressed=true]').count()) === 0,
+    'the turn and tilt sliders move the 3D view and release the camera button',
+  );
+  await page.click('[data-strut-camera=overview]');
+  await page.waitForTimeout(1200);
+  check((await page.inputValue('#strut-turn')) !== '70', 'the turn slider follows the camera');
+  const sumAll = await imageSum();
+  const computesAll = await strut('computes');
+  await page.click('[data-strut-show=strut]');
+  await page.waitForTimeout(300);
+  check(
+    (await page.getAttribute('[data-strut-show=strut]', 'aria-pressed')) === 'true' && (await imageSum()) !== sumAll && (await strut('computes')) === computesAll && /Babinet/.test(await page.textContent('#strut-show-note')),
+    "Only the strut's light shows the strut's own image",
+  );
+  check(!viewA.equals(await page.locator('#strut-scene-box').screenshot()), "the 3D view changes with the view and Only the strut's light");
+  await page.click('[data-strut-show=all]');
   for (let i = 0; i < 2; i++) await page.click('#strut-next');
   check((await strut('step')) === '5' && (await page.isDisabled('#strut-next')), 'Next stops at the last step');
   await page.click('#strut-back');

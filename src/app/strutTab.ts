@@ -9,6 +9,7 @@
  */
 import type { PsfResult, TelescopeConfig, ThemeMode } from '../config/types';
 import { STAR_LUT } from '../view2d/colormap';
+import { strutLight } from '../physics/strutLight';
 import { PsfClient, SupersededError } from '../worker/client';
 import { STRUT_WIDTH, fanReach, spreadLambdaD, strutAxes } from '../view3d/strutFan';
 import { StrutScene, type StrutCamera, type StrutStep } from '../view3d/strutScene';
@@ -104,7 +105,8 @@ export class StrutTab {
   private step: StrutStep = 1;
   private angle = 30;
   private width: number = STRUT_WIDTH.start;
-  private camera: StrutCamera = 'overview';
+  /** The camera preset in use, or null once the reader has turned the view by hand. */
+  private camera: StrutCamera | null = 'overview';
   private paused: boolean;
   private shown = false;
   private onScreen = true;
@@ -117,6 +119,9 @@ export class StrutTab {
   private readonly images = new Map<number, HTMLCanvasElement>();
   private clearImage: HTMLCanvasElement | null = null;
   private computing = false;
+  /** Show only the strut's light (Babinet: the pattern of the strip it blocks), by width. */
+  private strutOnly = false;
+  private readonly ownImages = new Map<number, HTMLCanvasElement>();
 
   private readonly imageCanvas: HTMLCanvasElement;
   private readonly openingSvg: SVGSVGElement;
@@ -188,6 +193,15 @@ export class StrutTab {
     for (const b of document.querySelectorAll<HTMLButtonElement>('[data-strut-camera]')) {
       b.addEventListener('click', () => this.setCamera(b.dataset.strutCamera as StrutCamera));
     }
+    for (const b of document.querySelectorAll<HTMLButtonElement>('[data-strut-show]')) {
+      b.addEventListener('click', () => this.setStrutOnly(b.dataset.strutShow === 'strut'));
+    }
+    // Turn and tilt sliders on the 3D view's edges; they follow the camera however it moves.
+    const turn = $<HTMLInputElement>('strut-turn');
+    const tilt = $<HTMLInputElement>('strut-tilt');
+    const orbit = () => this.scene?.setOrbit(Number(turn.value), Number(tilt.value));
+    turn.addEventListener('input', orbit);
+    tilt.addEventListener('input', orbit);
     $('strut-pause').addEventListener('click', () => {
       this.paused = !this.paused;
       this.scene?.setPaused(this.paused);
@@ -225,6 +239,11 @@ export class StrutTab {
     if (s === this.step) return;
     this.step = s;
     this.camera = STEPS[s].camera;
+    // Before step 3 there is no strut, so no strut's light to show alone.
+    if (s < 3 && this.strutOnly) {
+      this.strutOnly = false;
+      this.scene?.setStrutOnly(false);
+    }
     this.scene?.setStep(s, this.camera);
     this.renderControls();
     this.drawImage();
@@ -261,6 +280,15 @@ export class StrutTab {
     this.requestImages();
   }
 
+  private setStrutOnly(on: boolean): void {
+    if (on) this.ensureStrut();
+    if (on === this.strutOnly) return;
+    this.strutOnly = on;
+    this.scene?.setStrutOnly(on);
+    this.renderControls();
+    this.drawImage();
+  }
+
   private setCamera(c: StrutCamera): void {
     this.camera = c;
     this.scene?.setCameraPreset(c);
@@ -278,9 +306,25 @@ export class StrutTab {
     }
     scene.setPaused(this.paused);
     scene.setStrut(this.angle, this.width);
-    scene.setStep(this.step, this.camera);
+    scene.setStep(this.step, this.camera ?? STEPS[this.step].camera);
     scene.setImage(this.imageCanvas);
     scene.onUnsupported = () => $('strut-scene-box').classList.add('unsupported');
+    scene.setStrutOnly(this.strutOnly);
+    scene.onUserMove = () => {
+      if (this.camera === null) return;
+      this.camera = null;
+      this.renderControls();
+    };
+    scene.onOrbitChange = ({ azimuth, elevation }) => {
+      const turn = $<HTMLInputElement>('strut-turn');
+      const tilt = $<HTMLInputElement>('strut-tilt');
+      const az = Math.round(((((azimuth + 180) % 360) + 360) % 360) - 180);
+      const el = Math.round(elevation);
+      turn.value = String(az);
+      tilt.value = String(el);
+      turn.setAttribute('aria-valuetext', `${az}°`);
+      tilt.setAttribute('aria-valuetext', `${el}°`);
+    };
     watchSize(host, (w, h) => {
       if (w > 0 && h > 0) scene.resize(w, h);
     });
@@ -358,7 +402,12 @@ export class StrutTab {
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, n, n);
     } else {
-      const img = this.step === 2 ? this.clearImage : (this.images.get(this.width) ?? this.nearestImage());
+      const img =
+        this.step === 2
+          ? this.clearImage
+          : this.strutOnly
+            ? this.ownImage()
+            : (this.images.get(this.width) ?? this.nearestImage());
       if (img) {
         ctx.translate(h, h);
         if (this.step >= 3) ctx.rotate((-this.angle * Math.PI) / 180); // canvas y is down: CCW on screen is negative
@@ -386,6 +435,22 @@ export class StrutTab {
       ctx.restore();
     }
     this.scene?.imageChanged();
+  }
+
+  /**
+   * The strut's own light for the current width, on the same scale as the full
+   * image (both relative to the clear opening's peak), so its spike matches
+   * the full image's and its centre is far fainter: the bright dot is the
+   * starlight. Fast enough (a few ms) to compute here.
+   */
+  private ownImage(): HTMLCanvasElement {
+    let img = this.ownImages.get(this.width);
+    if (!img) {
+      img = colourData(strutLight(this.width, IMAGE_SIZE, 1 / PSF_OPTIONS.pad), IMAGE_SIZE, 1);
+      this.ownImages.set(this.width, img);
+      if (this.ownImages.size > 12) this.ownImages.delete(this.ownImages.keys().next().value!);
+    }
+    return img;
   }
 
   /** While the current width's image computes, show the nearest one we have. */
@@ -436,7 +501,23 @@ export class StrutTab {
     for (const b of document.querySelectorAll<HTMLButtonElement>('[data-strut-camera]')) {
       b.setAttribute('aria-pressed', String(b.dataset.strutCamera === this.camera));
     }
-    $('strut-camera-note').textContent = CAMERA_NOTES[this.camera];
+    $('strut-camera-note').textContent = this.camera
+      ? CAMERA_NOTES[this.camera]
+      : 'Your own view. A camera button, or the next step, brings back a set view.';
+    for (const b of document.querySelectorAll<HTMLButtonElement>('[data-strut-show]')) {
+      b.setAttribute('aria-pressed', String((b.dataset.strutShow === 'strut') === this.strutOnly));
+    }
+    $('strut-show-note').textContent = this.strutOnly
+      ? 'Only the strut’s light: the strip of each wavefront that the strut blocks (gold), and the fan it spreads into (pink). On the screen it is the spike on its own, worked out from the strip’s shape (Babinet’s principle). The bright dot in the middle was the starlight; what is left there is faint.'
+      : '';
+    $('strut-image-caption').textContent =
+      this.step === 1
+        ? 'The screen with no lens: a broad lit disc.'
+        : this.step === 2
+          ? 'The image on the screen, computed (log scale): the star as a dot with faint rings.'
+          : this.strutOnly
+            ? 'Only the strut’s light, computed (log scale, same brightness scale as the full image): the spike. Pink ticks: where the fan’s edges land.'
+            : 'The image on the screen, computed (log scale). Pink ticks: where the fan’s edges land.';
     $('strut-pause').textContent = this.paused ? 'Play motion' : 'Pause motion';
 
     // The opening panel.
@@ -501,14 +582,18 @@ export class StrutTab {
  * star colours, inside the disc inscribed in the crop.
  */
 export function colourImage(psf: PsfResult): HTMLCanvasElement {
-  const n = psf.size;
+  return colourData(psf.data, psf.size, psf.peak);
+}
+
+/** Colour n × n intensities with a log stretch from `ref` (white) down DECADES. */
+export function colourData(data: Float32Array, n: number, ref: number): HTMLCanvasElement {
   const c = document.createElement('canvas');
   c.width = c.height = n;
   const ctx = c.getContext('2d')!;
   const img = ctx.createImageData(n, n);
-  const floor = psf.peak * 10 ** -DECADES;
+  const floor = ref * 10 ** -DECADES;
   for (let i = 0; i < n * n; i++) {
-    const v = psf.data[i];
+    const v = data[i];
     const t = v <= floor ? 0 : Math.min(1, Math.log10(v / floor) / DECADES);
     const k = Math.round(t * 255) * 3;
     img.data[4 * i] = STAR_LUT[k];

@@ -569,6 +569,24 @@ body {
 .strut-label-fan, .strut-label-spike { border-color: var(--highlight); color: var(--highlight); font-weight: 600; }
 .strut-label-light { background: transparent; border-color: transparent; color: var(--muted); font-size: 12px; }
 
+.strut-scene-label { top: 8px; bottom: auto; }
+.orbit-slider {
+  position: absolute;
+  display: flex; align-items: center; gap: 6px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--card) 72%, transparent);
+  border: 1px solid color-mix(in srgb, var(--fg) 12%, transparent);
+}
+.orbit-slider input { accent-color: var(--accent); margin: 0; }
+.orbit-turn { left: 50%; bottom: 8px; transform: translateX(-50%); width: min(60%, 420px); }
+.orbit-turn input { flex: 1 1 auto; min-width: 0; }
+.orbit-tilt { right: 8px; top: 50%; transform: translateY(-50%); flex-direction: column; height: min(62%, 300px); padding: 8px 3px; }
+.orbit-tilt input { writing-mode: vertical-lr; direction: rtl; flex: 1 1 auto; min-height: 0; width: 18px; }
+.strut-scene-box.unsupported .orbit-slider { display: none; }
+.strut-show-note { margin: 0; font-size: 0.9em; color: var(--muted); min-height: 1.3em; }
 .strut-controls { padding: 12px 16px; margin: 16px 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 4px 28px; transition: box-shadow 0.3s; }
 .strut-controls.emphasis { box-shadow: 0 0 0 2px var(--accent); }
 .strut-controls .f-control label { min-width: 6.5em; }

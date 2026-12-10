@@ -249,6 +249,13 @@ along each vane between the obstruction and the rim, inside the mirror.
 With `config.iris`, `spikeDirections` returns the iris's `Iris.spikeGroups` (as mirror directions,
 no struts) and `visibleStruts` returns [].
 
+### `physics/strutLight.ts`
+```ts
+/** A strut's own light (Babinet: the far field of the strip it blocks), strut along 0°, raster convention, relative to the clear opening's peak π². */
+export function strutLight(width: number, size: number, pixelScale: number): Float32Array;
+```
+Exact in x (the strip spans |x| ≤ √(1 − y²)), midpoint rule over 96 samples in y.
+
 ### `physics/sampler.ts`
 ```ts
 /** Seeded PRNG (mulberry32), returns floats in [0, 1). */
@@ -410,6 +417,11 @@ export class StrutScene {
   setCameraPreset(p: StrutCamera): void;
   setImage(canvas: HTMLCanvasElement): void; imageChanged(): void; // the screen's texture
   setPaused(paused: boolean): void; setTheme(t: ThemeMode): void;
+  getOrbit(): { azimuth: number; elevation: number };   // degrees; turn about the vertical (0 = side-on, screen right), tilt above horizontal
+  setOrbit(azimuthDeg: number, elevationDeg: number): void; // keeps distance and target; tilt clamped to ±85°
+  onOrbitChange: ((o: { azimuth: number; elevation: number }) => void) | null; // at most once a frame, however the camera moved
+  onUserMove: (() => void) | null;                       // the reader turned the view (drag or setOrbit)
+  setStrutOnly(on: boolean): void;                       // hide the beam; wavefronts only where the strut blocks them
   start(): void; stop(): void; resize(w: number, h: number): void; renderOnce(): void; dispose(): void;
 }
 ```
@@ -524,7 +536,8 @@ export class StrutTab {
   setShown(shown: boolean): void;   // creates the scene on first show, starts/stops its loop, requests images
   setTheme(t: ThemeMode): void;
 }
-export function colourImage(psf: PsfResult): HTMLCanvasElement; // log stretch over 5 decades, STAR_LUT
+export function colourImage(psf: PsfResult): HTMLCanvasElement; // log stretch over 5 decades below its peak, STAR_LUT
+export function colourData(data: Float32Array, n: number, ref: number): HTMLCanvasElement; // the same, below `ref`
 ```
 Owns the walkthrough, the opening SVG (drag to turn), the image canvas (also the 3D screen's
 texture) and its own `PsfClient`. Images are computed once per width with the strut along 0°
