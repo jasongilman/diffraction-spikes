@@ -421,7 +421,7 @@ export class StrutScene {
   setOrbit(azimuthDeg: number, elevationDeg: number): void; // keeps distance and target; tilt clamped to ±85°
   onOrbitChange: ((o: { azimuth: number; elevation: number }) => void) | null; // at most once a frame, however the camera moved
   onUserMove: (() => void) | null;                       // the reader turned the view (drag or setOrbit)
-  setStrutOnly(on: boolean): void;                       // hide the beam; wavefronts only where the strut blocks them
+  setStrutOnly(on: boolean): void;                       // past the strut, hide the starlight (beam, wavefronts, focus): only the fan is left
   start(): void; stop(): void; resize(w: number, h: number): void; renderOnce(): void; dispose(): void;
 }
 ```

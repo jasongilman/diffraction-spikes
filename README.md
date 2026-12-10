@@ -181,8 +181,8 @@ into a line through the star, the spike. The light is drawn as translucent volum
 gold beam with wavefronts moving along it, and a pink fan with bands flowing from the strut to the
 screen. Beside it are the opening as the star sees it (drag the strut to turn it) and the computed
 image on the screen; sliders set the strut's angle and width. **Turn** and **Tilt** sliders on the
-3D view's edges turn it without dragging. **Only the strut's light** hides the starlight and shows
-just the strip the strut blocks, its fan, and its own image (by Babinet's principle, the pattern
+3D view's edges turn it without dragging. **Only the strut's light** removes the starlight that goes
+straight past the strut, leaving its fan and its own image (by Babinet's principle, the pattern
 of that strip as if it were an opening): the spike on its own. A lens stands in for the mirrors so
 the light's path stays straight. The spec is in [docs/STRUT_TAB_SPEC.md](docs/STRUT_TAB_SPEC.md).
 

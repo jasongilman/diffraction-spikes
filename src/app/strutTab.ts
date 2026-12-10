@@ -508,7 +508,7 @@ export class StrutTab {
       b.setAttribute('aria-pressed', String((b.dataset.strutShow === 'strut') === this.strutOnly));
     }
     $('strut-show-note').textContent = this.strutOnly
-      ? 'Only the strut’s light: the strip of each wavefront that the strut blocks (gold), and the fan it spreads into (pink). On the screen it is the spike on its own, worked out from the strip’s shape (Babinet’s principle). The bright dot in the middle was the starlight; what is left there is faint.'
+      ? 'Only the strut’s light: the starlight comes in as before, but past the strut only the light the strut spreads (the pink fan) is drawn. On the screen that is the spike on its own, worked out from the strut’s shape (Babinet’s principle): the star’s bright dot, which is the starlight that went straight past, is gone.'
       : '';
     $('strut-image-caption').textContent =
       this.step === 1

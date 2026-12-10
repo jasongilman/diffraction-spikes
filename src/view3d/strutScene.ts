@@ -98,14 +98,13 @@ const MIN_DRAWN_WIDTH = 0.02;
 const RING_OUTER = 1.32;
 const LABEL_MIN_WIDTH = 380;
 
-type LabelKey = 'light' | 'star' | 'opening' | 'strut' | 'shadow' | 'strip' | 'fan' | 'lens' | 'screen' | 'spike';
+type LabelKey = 'light' | 'star' | 'opening' | 'strut' | 'shadow' | 'fan' | 'lens' | 'screen' | 'spike';
 const LABEL_TEXT: Record<LabelKey, string> = {
   light: 'light →',
   star: 'Star',
   opening: 'Opening',
   strut: 'Strut',
   shadow: 'Shadow',
-  strip: 'Light the strut blocks',
   fan: 'Spread light (fan)',
   lens: 'Lens',
   screen: 'Screen',
@@ -120,7 +119,6 @@ const LABEL_STEP: Record<LabelKey, StrutStep> = {
   lens: 2,
   strut: 3,
   shadow: 3,
-  strip: 3,
   fan: 3,
   spike: 4,
 };
@@ -157,11 +155,10 @@ const WAVE_FRAGMENT = /* glsl */ `
     a *= smoothstep(startX, startX + 0.6, vX) * (1.0 - smoothstep(endX - 0.35, endX, vX));
     float d = abs(dot(vLocal, normal));
     float inStrip = 1.0 - smoothstep(halfWidth, halfWidth + 0.012, d);
-    if (only > 0.5) {
-      // Only the strut's light: the strip of each wavefront that the strut blocks, up to the strut.
-      if (vX > strutX + 0.03) discard;
-      a = inStrip * smoothstep(startX, startX + 0.6, vX) / max(opacity, 0.01);
-    } else if (vX > strutX + 0.03) {
+    if (vX > strutX + 0.03) {
+      // Past the strut: only the starlight goes on (with the strut's shadow cut out);
+      // with only the strut's light shown, none of it does.
+      if (only > 0.5) discard;
       a *= 1.0 - cut * inStrip;
     }
     if (a < 0.003) discard;
@@ -254,8 +251,9 @@ export class StrutScene {
   private strutShown = 0;
   private builtFocus = -1;
   private paused = false;
-  /** Show only the strut's light: hide the starlight beam, keep the strip the strut blocks and its fan. */
+  /** Show only the strut's light: past the strut, hide the starlight (beam, wavefronts, focus) and keep the fan. */
   private strutOnly = false;
+  private beamEnd: number = STRUT_SCENE.lensX;
   private lastOrbit = { azimuth: NaN, elevation: NaN };
   private simTime = 0.3;
 
@@ -727,7 +725,14 @@ export class StrutScene {
     this.mats.lensRim.opacity = lens;
     this.mats.focus.opacity = lens;
     this.focusSpot.visible = lens > 0.001 && !this.strutOnly;
-    this.beamBefore.visible = this.beamAfter.visible = !this.strutOnly;
+    // The incoming starlight is unchanged up to the strut; past it, only the fan is left.
+    this.beamAfter.visible = !this.strutOnly;
+    const beamEnd = this.strutOnly ? STRUT_SCENE.strutX : STRUT_SCENE.lensX;
+    if (beamEnd !== this.beamEnd) {
+      this.beamEnd = beamEnd;
+      this.beamBefore.geometry.dispose();
+      this.beamBefore.geometry = this.cylinder(STRUT_SCENE.beamStartX, beamEnd, 1, 1);
+    }
     this.mats.wave.uniforms.only.value = this.strutOnly ? 1 : 0;
     const focus = Math.round(lens * 100) / 100;
     if (focus !== this.builtFocus) {
@@ -887,8 +892,6 @@ export class StrutScene {
         const x = (strutX + lensX) / 2;
         return new Vector3(x, 0.55 * bu, 0.55 * au);
       }
-      case 'strip':
-        return new Vector3(strutX - 0.45, 0.7 * bu, 0.7 * au);
       case 'fan': {
         const x = strutX + 0.75 * (lensX - strutX);
         const s = 0.75 * shape.beta + 0.02;
@@ -919,8 +922,7 @@ export class StrutScene {
       const hidden =
         (key === 'lens' && this.lensShown < 0.5) ||
         (LABEL_STEP[key] >= 3 && this.strutShown < 0.5) ||
-        (key === 'shadow' && this.strutOnly) ||
-        (key === 'strip' && !this.strutOnly);
+        (key === 'shadow' && this.strutOnly);
       if (!a || hidden) {
         el.style.display = 'none';
         continue;

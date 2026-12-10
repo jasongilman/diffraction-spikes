@@ -182,10 +182,10 @@ button, and the note says it is your own view.
 
 ### Only the strut's light
 
-A **Show** switch: **All the light** or **Only the strut's light**. The second hides the gold
-beam and the focus glow, and draws each wavefront only where the strut blocks it (a gold strip up
-to the strut, labelled "Light the strut blocks"), so all that is left is the strip, its fan and
-the spike. The flat image (and the 3D screen) shows the strut's own light: by Babinet's
+A **Show** switch: **All the light** or **Only the strut's light**. The second leaves the
+incoming starlight as it is up to the strut, and past the strut removes the starlight that goes
+straight on (the gold beam, its wavefronts and the glow at the focus), so all that is left after
+the strut is its fan and the spike. The flat image (and the 3D screen) shows the strut's own light: by Babinet's
 principle, the field with the strut is the clear opening's field minus the field of the strip
 the strut blocks, so the strut's own light is the far-field pattern of that strip, treated as an
 opening. It is computed exactly in the strut's direction and by the midpoint rule across it
