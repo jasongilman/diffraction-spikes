@@ -273,6 +273,7 @@ body {
 .iris-editor .edge { stroke-width: 0.045; stroke-linecap: round; }
 .iris-editor .edge.long { stroke: var(--edge-long); }
 .iris-editor .edge.nub { stroke: var(--edge-nub); }
+.iris-editor .edge.side { stroke: var(--edge-long); }
 .iris-editor .f-label {
   font-size: 0.2px; font-weight: 700; fill: var(--fg);
   font-variant-numeric: tabular-nums;
@@ -287,6 +288,8 @@ body {
 .f-control label { font-size: 0.9em; }
 .f-control input { flex: 1 1 160px; min-width: 120px; accent-color: var(--accent); }
 .f-control output { font-variant-numeric: tabular-nums; min-width: 4em; font-weight: 600; }
+#iris-models { margin-bottom: 8px; }
+.lens-controls .f-control { margin-bottom: 6px; }
 
 /* ---- camera tab: chart of the iris's edges */
 .chart-box { position: relative; }
@@ -296,6 +299,7 @@ body {
 .chart-legend .swatch { width: 14px; height: 3px; border-radius: 2px; }
 .swatch.long { background: var(--edge-long); }
 .swatch.nub { background: var(--edge-nub); }
+.swatch.side { background: var(--edge-long); }
 .chart-svg { display: block; width: 100%; height: auto; font-family: inherit; }
 .chart-svg .chart-title { font-size: 13px; font-weight: 600; fill: var(--fg); }
 .chart-svg .tick { font-size: 11px; fill: var(--muted); font-variant-numeric: tabular-nums; }
@@ -307,12 +311,15 @@ body {
 .chart-svg .series { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .chart-svg .series.long { stroke: var(--edge-long); }
 .chart-svg .series.nub { stroke: var(--edge-nub); }
+.chart-svg .series.side { stroke: var(--edge-long); }
+.chart-svg .threshold { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 5 3; }
 .chart-svg .series-label { font-size: 11px; fill: var(--fg); }
 .chart-svg .current { stroke: var(--fg); stroke-width: 1.5; }
 .chart-svg .hover { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
 .chart-svg .dot { stroke: var(--card); stroke-width: 2; }
 .chart-svg .dot.long { fill: var(--edge-long); }
 .chart-svg .dot.nub { fill: var(--edge-nub); }
+.chart-svg .dot.side { fill: var(--edge-long); }
 .chart-tooltip {
   position: absolute; z-index: 2; pointer-events: none;
   padding: 6px 10px; border-radius: 6px; font-size: 0.8em; line-height: 1.45;

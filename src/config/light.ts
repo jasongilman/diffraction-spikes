@@ -48,7 +48,7 @@ export const LIGHTS: Record<LightId, LightInfo> = {
     label: 'One wavelength',
     bandwidth: 0,
     description:
-      'Light of one wavelength, 550 nm (green), as from a laser. Opposite edges of the opening are parallel, and the light they diffract interferes, so each spike is a row of beads.',
+      'Light of one wavelength, 550 nm (green), as from a laser. Where two edges of the opening are parallel (opposite edges, with an even number of blades), the light they diffract interferes, so their spike is a row of beads. An edge with no parallel partner makes a smooth spike.',
   },
   green: {
     id: 'green',

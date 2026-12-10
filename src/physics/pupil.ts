@@ -1,6 +1,6 @@
 import type { Strut, TelescopeConfig } from '../config/types';
 import { apertureSampler } from './aperture';
-import { irisOpening } from './iris';
+import { irisFor } from './irisModels';
 import { pointInPolygon, rasterizePolygon } from './polygonRaster';
 
 /** Strut geometry precomputed for fast point tests. */
@@ -33,7 +33,7 @@ export function pointInStrut(s: Strut, x: number, y: number): boolean {
 
 /** Transmission (0..1) at a point in pupil coordinates. Exact, no anti-aliasing. */
 export function pupilTransmissionAt(config: TelescopeConfig, x: number, y: number): 0 | 1 {
-  if (config.iris) return pointInPolygon(x, y, irisOpening(config.iris.rotor).vertices) ? 1 : 0;
+  if (config.iris) return pointInPolygon(x, y, irisFor(config.iris).opening(config.iris.rotor).vertices) ? 1 : 0;
   const r2 = x * x + y * y;
   const eps = config.obstruction;
   if (r2 > 1 || r2 < eps * eps) return 0;
@@ -56,7 +56,7 @@ export function pupilTransmissionAt(config: TelescopeConfig, x: number, y: numbe
 export function rasterizePupil(config: TelescopeConfig, n: number, supersample = 4): Float32Array {
   // A camera iris: its opening is one polygon, rasterised with exact
   // coverage across each of 4·supersample strips per pixel.
-  if (config.iris) return rasterizePolygon(irisOpening(config.iris.rotor).vertices, n, 4 * Math.max(1, Math.floor(supersample)));
+  if (config.iris) return rasterizePolygon(irisFor(config.iris).opening(config.iris.rotor).vertices, n, 4 * Math.max(1, Math.floor(supersample)));
   const ss = Math.max(1, Math.floor(supersample));
   const out = new Float32Array(n * n);
   const geoms = config.struts.map(strutGeom).filter((g) => g.halfWidth > 0);

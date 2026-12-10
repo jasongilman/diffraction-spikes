@@ -45,13 +45,24 @@ export type ApertureId = 'circle' | 'square' | 'hexagon' | 'jwst' | 'keck';
 
 /**
  * A camera's iris in place of a telescope's mirror and struts (see
- * physics/iris.ts). The only model is the iPhone 18 Pro main camera's.
+ * physics/iris.ts and physics/irisModels.ts): the iPhone 18 Pro main
+ * camera's, or a lens iris with 3 to 12 straight or curved blades.
  */
-export interface IrisConfig {
-  model: 'iphone18';
-  /** Ring angle, degrees: from IRIS_LIMITS.rotorOpen (f/1.48) to rotorClosed (f/4). */
-  rotor: number;
-}
+export type IrisConfig =
+  | {
+      model: 'iphone18';
+      /** Ring angle, degrees: from the iris's rotorOpen (f/1.48) to rotorClosed (f/4). */
+      rotor: number;
+    }
+  | {
+      model: 'lens';
+      /** Number of blades, 3 to 12. */
+      blades: number;
+      /** Curved (rounded) blade edges rather than straight ones. */
+      curved: boolean;
+      /** The blades' swing, degrees: from 0 (f/2) to the iris's rotorClosed (f/8). */
+      rotor: number;
+    };
 
 export interface TelescopeConfig {
   /**

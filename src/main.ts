@@ -1,15 +1,14 @@
 /**
  * The diffraction-spikes page, in two tabs. Telescopes: a strut editor on
  * top, and below it the star as the sensor records it (the real PSF, sampled
- * photon by photon) beside a 3D model of the telescope. Phone camera: the
- * iPhone 18 Pro's iris (app/cameraTab.ts), the same sensor view, and a chart
- * of the iris's edges. Every edit updates the views of its tab.
+ * photon by photon) beside a 3D model of the telescope. Camera: a camera's
+ * iris (app/cameraTab.ts: the iPhone 18 Pro's, or a lens iris of 3 to 12
+ * blades), the same sensor view, and a chart of the iris's edges. Every edit updates the views of its tab.
  */
 import type { ApertureId, CameraPreset, LightId, PsfOptions, PresetId, Strut, TelescopeConfig, ThemeMode } from './config/types';
 import { LIMITS, sanitizeConfig } from './config/parse';
 import { PRESETS, PRESET_IDS } from './config/presets';
 import { CAMERA_WAVELENGTH_UM, DEFAULT_LIGHT, LIGHTS } from './config/light';
-import { IRIS_CAMERA } from './physics/iris';
 import { CameraTab } from './app/cameraTab';
 import { APERTURES } from './physics/aperture';
 import { spikeDirections } from './physics/spikes';
@@ -176,6 +175,7 @@ const playBtn = $<HTMLButtonElement>('play-toggle');
 
 const cameraTab = new CameraTab(() => {
   if (tab !== 'camera') return;
+  updateSensorScale();
   updateHighlightMarks();
   requestPsf();
 });
@@ -516,6 +516,16 @@ function resetPhotons(): void {
 // ---------------------------------------------------------------- linking & theme
 
 /**
+ * The camera's sensor reads in µm: λ/D at the full stop is λ·N there, with
+ * N the f-number of the iris's full stop. The telescope's reads in λ/D.
+ */
+function updateSensorScale(): void {
+  const isCamera = tab === 'camera';
+  sensor.scaleUnit = isCamera ? 'µm' : 'λ/D';
+  sensor.scalePerLambdaOverD = isCamera ? CAMERA_WAVELENGTH_UM * cameraTab.iris.camera.fullOpenF : 1;
+}
+
+/**
  * Tick spike directions at the edge of the sensor image: the selected strut's
  * in pink, or on the camera tab every spike, coloured by its kind of edge.
  */
@@ -525,10 +535,8 @@ function updateHighlightMarks(): void {
     sensor.markerAngles = angles;
     sensor.markerColors = colors;
     const n = cameraTab.spikeCount();
-    sensorCanvas.setAttribute('aria-label', `Simulated sensor image of a bright light through the phone's iris, showing ${n} diffraction spikes.`);
-    $('sensor-legend').textContent = angles.length
-      ? ' Ticks at the edge mark each spike: blue from the long edges, orange from the nub edges.'
-      : '';
+    sensorCanvas.setAttribute('aria-label', `Simulated sensor image of a bright light through the camera's iris, showing ${n} diffraction spikes.`);
+    $('sensor-legend').textContent = cameraTab.markerLegend();
     renderSensor();
     return;
   }
@@ -591,10 +599,8 @@ function setTab(next: Tab, focus = false): void {
   $('view-chart').hidden = !isCamera;
   $('footer-camera').hidden = !isCamera;
   $('footer-telescope').hidden = isCamera;
-  document.title = isCamera ? 'Diffraction spikes: the iris of a phone camera' : 'Diffraction spikes: why stars look like stars';
-  // The camera's sensor reads in µm: λ/D at the full stop is λ·N there.
-  sensor.scaleUnit = isCamera ? 'µm' : 'λ/D';
-  sensor.scalePerLambdaOverD = isCamera ? CAMERA_WAVELENGTH_UM * IRIS_CAMERA.fullOpenF : 1;
+  document.title = isCamera ? 'Diffraction spikes: the iris of a camera' : 'Diffraction spikes: why stars look like stars';
+  updateSensorScale();
   cameraTab.setChartShown(isCamera);
   if (isCamera) cameraTab.render();
   else renderControls();
