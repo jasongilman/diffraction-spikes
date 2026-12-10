@@ -63,8 +63,6 @@ const PRESET_NOTES: Record<PresetId, string> = {
   grating:
     'A barrier with many evenly spaced slits. The fringes of a double slit sharpen into narrow beams at the same angles as the slits are added, with faint ripples between them: a diffraction grating.',
   edge: 'A barrier filling the lower half. Light bends into the shadow, fading smoothly, and the lit side shows fringes that get closer together away from the edge.',
-  strut:
-    'A telescope strut seen end-on (drawn as deep as the barriers, so it can be compared with a slit). It scatters light sideways, at right angles to its length; a telescope focuses that scattered light into the strut’s diffraction spike. A thinner strut scatters it over wider angles, so its spike is longer and fainter. On this unfocused screen the scattered light mixes with the unblocked wave, which lights the whole screen, so it shows as ripples beside the shadow. Babinet’s principle: the strut scatters exactly the light that a slit of the same width lets through. A telescope separates the two by focusing the unblocked wave into the star’s core; here they overlap. Use the swap button to compare the strut with that slit.',
   circle:
     'A circular obstacle, like a round post seen end-on. The waves bend round both sides and meet behind it, so there is a bright line in the middle of its shadow (in 3D, behind a disc, this is the Arago spot). A smaller circle spreads the light wider and its shadow fills in sooner.',
   block: 'A square block. Its shadow has fringes at both edges, and the waves that bend round its corners interfere behind it.',
@@ -580,15 +578,6 @@ export class DiffractionTab {
       b.addEventListener('click', () => this.loadPreset(id));
       presets.append(b);
     }
-    $('wave-babinet').addEventListener('click', () => {
-      if (this.preset === 'slit') {
-        this.params.width = this.params.gap;
-        this.loadPreset('strut');
-      } else if (this.preset === 'strut') {
-        this.params.gap = this.params.width;
-        this.loadPreset('slit');
-      }
-    });
     $('wave-add-rect').addEventListener('click', () => this.addShape('rect'));
     $('wave-add-circle').addEventListener('click', () => this.addShape('circle'));
     $('wave-remove').addEventListener('click', () => this.removeShape(this.selected));
@@ -732,9 +721,6 @@ export class DiffractionTab {
       (input.nextElementSibling as HTMLOutputElement).textContent = text;
       input.setAttribute('aria-valuetext', sp.integer ? `${text} slits` : `${text.replace('λ', 'wavelengths')}`);
     }
-    const babinet = $<HTMLButtonElement>('wave-babinet');
-    babinet.hidden = this.preset !== 'slit' && this.preset !== 'strut';
-    babinet.textContent = this.preset === 'slit' ? 'Swap for a strut of the same width' : 'Swap for a slit of the same width';
 
     const n = this.shapes.length;
     $('wave-shape-tally').textContent = `${n} of ${MAX_SHAPES}`;

@@ -156,9 +156,9 @@ export function openIntervals(shapes: readonly Shape[]): [number, number][] {
 
 // ---------------------------------------------------------------- presets
 
-export type PresetId = 'slit' | 'double' | 'grating' | 'edge' | 'strut' | 'block' | 'circle' | 'open';
+export type PresetId = 'slit' | 'double' | 'grating' | 'edge' | 'block' | 'circle' | 'open';
 
-export const PRESET_IDS: PresetId[] = ['slit', 'double', 'grating', 'edge', 'strut', 'circle', 'block', 'open'];
+export const PRESET_IDS: PresetId[] = ['slit', 'double', 'grating', 'edge', 'circle', 'block', 'open'];
 
 /** Preset parameters. Lengths in tank units; count is a number of gaps. */
 export interface PresetParams {
@@ -168,7 +168,6 @@ export interface PresetParams {
   gratingGap: number;
   gratingSpacing: number;
   count: number;
-  width: number;
   side: number;
   radius: number;
 }
@@ -217,7 +216,6 @@ export const PRESET_SPECS: Record<PresetId, PresetSpec> = {
     ],
   },
   edge: { id: 'edge', label: 'Edge', sliders: [] },
-  strut: { id: 'strut', label: 'Strut', sliders: [{ key: 'width', label: 'Strut width', min: 0.2, max: 10 }] },
   circle: { id: 'circle', label: 'Circle', sliders: [{ key: 'radius', label: 'Radius', min: 0.25, max: 10 }] },
   block: { id: 'block', label: 'Block', sliders: [{ key: 'side', label: 'Side', min: 1, max: 20 }] },
   open: { id: 'open', label: 'Open', sliders: [] },
@@ -231,7 +229,6 @@ export function defaultParams(lambda: number): PresetParams {
     gratingGap: lambda,
     gratingSpacing: 3 * lambda,
     count: 5,
-    width: 4 * lambda,
     side: 6 * lambda,
     radius: 2 * lambda,
   };
@@ -305,8 +302,6 @@ export function buildPreset(id: PresetId, params: PresetParams): Shape[] {
       return barrierWithGaps(gapsFor(p.count, p.gratingGap, p.gratingSpacing));
     case 'edge':
       return [barrier(-BARRIER_REACH, 0)];
-    case 'strut':
-      return [{ kind: 'rect', x: BARRIER_X, y: 0, w: BARRIER_DEPTH, h: p.width, angle: 0 }];
     case 'circle':
       return [{ kind: 'circle', x: BARRIER_X, y: 0, r: p.radius }];
     case 'block':

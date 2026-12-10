@@ -165,7 +165,6 @@ and bottom absorbing layers so no light passes around their ends.
 | **Double slit** | a barrier with two gaps | slit width (0.5–10), spacing (2–30) |
 | **Grating** | a barrier with N gaps | slits (2–10), slit width (0.5–5), spacing (1–10), its own values |
 | **Edge** | a barrier filling the lower half | none |
-| **Strut** | one rectangle as deep as the barriers | width (0.2–10) |
 | **Circle** | one circle on the centre line | radius (0.25–10) |
 | **Block** | a square on the centre line | side (1–20) |
 | **Open** | nothing | none |
@@ -174,19 +173,20 @@ and bottom absorbing layers so no light passes around their ends.
   fitted values.
 - Once a shape is dragged, resized, added or removed, the sliders hide and the controls say
   "*Preset* (edited): choose a preset to start again".
-- **Swap** (on Single slit and Strut): a strut of the slit's width, or a slit of the strut's.
 
 ### 4.3 Help text (the "?" buttons)
 
 Each control group has a "?" (`src/app/help.ts`). The preset help explains the current preset:
 the single slit's spread (half-width ≈ λ / slit width); fringes of double slits and gratings; the
-edge; the circle's bright line in the middle of its shadow (the 2D Arago spot); and the strut.
+edge; and the circle's bright line in the middle of its shadow (the 2D Arago spot).
 
-The strut's text was corrected during the build: Babinet's principle says a strut scatters
-exactly the light a slit of the same width lets through. A telescope separates that from the
-unblocked wave by focusing the unblocked wave into the star's core. On this unfocused screen the
-two overlap, so the strut's and the slit's patterns on the screen differ. (A "scattered light
-only" view, which would show them equal, is listed under Later in the README.)
+**Strut preset: removed.** The first build had a Strut preset (a rectangle as deep as the
+barriers) and a Swap button between it and a slit of the same width, for Babinet's principle. It
+was removed: as built it was a flat plate facing the light, not a vane seen edge-on, and on this
+unfocused screen Babinet's principle doesn't show (a telescope separates the scattered light from
+the unblocked wave by focusing the unblocked wave into the star's core; here they overlap). A
+strut seen end-on can be built from shapes: a circle for a round rod, a thin rectangle turned to
+lie along the light for a flat vane.
 
 ## 5. Wavelength
 
@@ -279,8 +279,9 @@ runs off the screen).
 - **Tab**: `tab-diffraction` / `panel-diffraction`, URL hash `#diffraction` (`#waves` also opens
   it). Arrow keys, Home and End move between all three tabs.
 - **Document title**: "Diffraction: how an edge bends a wave".
-- **Intro**: what diffraction is (Huygens), what the tank shows, and that the Strut preset is a
-  strut seen end-on whose spread light is its spike, with links to the other tabs.
+- **Intro**: what diffraction is (Huygens), what the tank shows, and that an obstruction in the
+  tank is a strut seen end-on (a round rod is a circle, a flat vane a thin rectangle) whose
+  spread light is its spike, with links to the other tabs.
 - **Footer**: the tab's own note on the model and the reference.
 - The shared sensor and 3D/chart views are hidden on this tab and their PSF pipeline does
   nothing; the 3D scene and photon loop stop.
@@ -321,7 +322,7 @@ runs off the screen).
 ArrowRight from the camera tab opens it and sets `#diffraction`; its own views replace the
 sensor; the tank runs; the default single slit settles within 15% RMS of the reference and is
 brightest on the axis; Pause stops it and Step advances it; a new slit width resets the
-measurement; Swap gives a strut of the same width; the Circle preset loads one circle with a
+measurement; the Circle preset loads one circle with a
 radius slider; dragging it moves it and marks the preset edited; the arrow keys move the screen;
 Log scale redraws the graph; Pin curve labels the curve with the radius; loading `#diffraction`
 opens the tab; no console errors; a screenshot is saved.
@@ -332,4 +333,3 @@ opens the tab; no console errors; a screenshot is saved.
   the smoke test runs at ×4 and waits up to 4 minutes for the slit to settle (it takes about 20 s).
 - **Grid dispersion** at 8 cells per λ is a few percent at angles; the tests above use the CPU
   reference to check patterns against the reference.
-- **Babinet on screen**: see §4.3.

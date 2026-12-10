@@ -18,8 +18,7 @@
 // tabs; and that loading the page at #camera opens that tab. Then the
 // Diffraction tab: the URL hash, the ripple tank running, Pause and Step, the
 // default single slit settling close to the shadow-only reference, preset
-// sliders, dragging a circle, moving the screen, the strut/slit swap, the log
-// scale, pinning a curve, and loading the page at #diffraction.
+// sliders, dragging a circle, moving the screen, the log scale, pinning a curve, and loading the page at #diffraction.
 // Saves a screenshot to --out (default: $TMPDIR/diffraction-spikes-smoke).
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -333,12 +332,6 @@ try {
   await page.$eval('#wave-param-gap', (el) => { el.value = '40'; el.dispatchEvent(new Event('input', { bubbles: true })); });
   await page.waitForTimeout(300);
   check((await page.locator('.wave-graph-svg .measured.settling').count()) === 1 && (await wave('settled')) === 'false', 'a new slit width resets the measurement');
-  const gapText = await page.textContent('#wave-param-gap + output');
-  await page.click('#wave-babinet');
-  check(
-    (await page.locator('[data-wave-preset=strut]').getAttribute('aria-pressed')) === 'true' && (await page.textContent('#wave-param-width + output')) === gapText,
-    `the swap button loads a strut of the same width (${gapText})`,
-  );
   await page.click('[data-wave-preset=circle]');
   check((await wave('shapes')) === '1' && (await page.isVisible('#wave-param-radius')), 'the Circle preset loads one circle with a radius slider');
   await page.locator('#wave-field-box').scrollIntoViewIfNeeded();

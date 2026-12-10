@@ -133,10 +133,9 @@ every spike on the other two tabs comes from. The full spec is in
 [docs/DIFFRACTION_TAB_SPEC.md](docs/DIFFRACTION_TAB_SPEC.md).
 
 - **Controls:** **Preset** buttons load a starting arrangement of shapes: **Single slit** (the
-  default), **Double slit**, **Grating**, **Edge**, **Strut**, **Circle**, **Block** and
+  default), **Double slit**, **Grating**, **Edge**, **Circle**, **Block** and
   **Open**. Until you edit the shapes by hand, sliders set the preset's sizes in wavelengths
-  (slit width, spacing, number of slits, strut width, radius, side); **Swap** turns a slit into a
-  strut of the same width and back (Babinet's principle). **Add rectangle** and **Add circle** add
+  (slit width, spacing, number of slits, radius, side). **Add rectangle** and **Add circle** add
   shapes (up to 24); drag a shape to move it, and the selected (pink) one's handles to resize or
   turn it; the arrow keys move a focused shape by 0.1 λ (Shift: 1 λ) and Delete removes it.
   **Wavelength** (2–8% of the tank's height; the shapes keep their size in the tank, so their
@@ -154,8 +153,8 @@ every spike on the other two tabs comes from. The full spec is in
 
 **The model** (`src/waves/`): the 2D scalar wave equation on a staggered grid (up to 800 × 500
 cells, plus 32-cell absorbing layers), stepped on the GPU in WebGL2 float textures. The tank is
-a slice, so each obstruction runs straight on out of the screen: the Strut preset is a strut seen
-end-on. The incident plane wave is known in closed form and only the scattered field is stepped
+a slice, so each obstruction runs straight on out of the screen: a telescope strut seen end-on
+is a circle (a round rod) or a thin rectangle (a flat vane). The incident plane wave is known in closed form and only the scattered field is stepped
 (scattered-field formulation), so an unobstructed wave stays exactly flat; split-field PMLs
 absorb what leaves the field, and a y-PML leaves the plane wave untouched. Obstructions are a
 *matched absorber* (the same damping on pressure and velocity): black, like struts and iris
