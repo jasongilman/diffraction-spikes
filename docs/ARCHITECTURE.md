@@ -251,7 +251,7 @@ no struts) and `visibleStruts` returns [].
 
 ### `physics/strutLight.ts`
 ```ts
-/** A strut's own light (Babinet: the far field of the strip it blocks), strut along 0°, raster convention, relative to the clear opening's peak π². */
+/** The light a strut spreads (Babinet: the far field of the strip it blocks), strut along 0°, raster convention, relative to the clear opening's peak π². */
 export function strutLight(width: number, size: number, pixelScale: number): Float32Array;
 ```
 Exact in x (the strip spans |x| ≤ √(1 − y²)), midpoint rule over 96 samples in y.

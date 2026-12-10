@@ -157,7 +157,7 @@ const WAVE_FRAGMENT = /* glsl */ `
     float inStrip = 1.0 - smoothstep(halfWidth, halfWidth + 0.012, d);
     if (vX > strutX + 0.03) {
       // Past the strut: only the starlight goes on (with the strut's shadow cut out);
-      // with only the strut's light shown, none of it does.
+      // with only the light the strut spreads shown, none of it does.
       if (only > 0.5) discard;
       a *= 1.0 - cut * inStrip;
     }
@@ -251,7 +251,7 @@ export class StrutScene {
   private strutShown = 0;
   private builtFocus = -1;
   private paused = false;
-  /** Show only the strut's light: past the strut, hide the starlight (beam, wavefronts, focus) and keep the fan. */
+  /** Show only the light the strut spreads: past the strut, hide the starlight (beam, wavefronts, focus) and keep the fan. */
   private strutOnly = false;
   private beamEnd: number = STRUT_SCENE.lensX;
   private lastOrbit = { azimuth: NaN, elevation: NaN };

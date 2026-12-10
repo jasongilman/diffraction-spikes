@@ -180,14 +180,14 @@ They keep the camera's distance and target, and they follow the camera however i
 (dragging, the camera buttons, a step's tween). Turning the view by hand releases the camera
 button, and the note says it is your own view.
 
-### Only the strut's light
+### Only the light the strut spreads
 
-A **Show** switch: **All the light** or **Only the strut's light**. The second leaves the
+A **Show** switch: **All the light** or **Only the light the strut spreads**. The second leaves the
 incoming starlight as it is up to the strut, and past the strut removes the starlight that goes
 straight on (the gold beam, its wavefronts and the glow at the focus), so all that is left after
-the strut is its fan and the spike. The flat image (and the 3D screen) shows the strut's own light: by Babinet's
+the strut is its fan and the spike. The flat image (and the 3D screen) shows the light the strut spreads: by Babinet's
 principle, the field with the strut is the clear opening's field minus the field of the strip
-the strut blocks, so the strut's own light is the far-field pattern of that strip, treated as an
+the strut blocks, so the light the strut spreads is the far-field pattern of that strip, treated as an
 opening. It is computed exactly in the strut's direction and by the midpoint rule across it
 (`physics/strutLight.ts`, a few ms, no worker), on the same brightness scale as the full image
 (both relative to the clear opening's peak). Its spike matches the full image's (tested to 15%
@@ -202,7 +202,7 @@ Choosing it before step 3 goes to step 3; going back before step 3 turns it off.
   `setStrut(angle, width)`, `setStep(step)`, `setImage(canvas)`, `setCameraPreset`, `setTheme`,
   `getOrbit/setOrbit` and `onOrbitChange`/`onUserMove` (the turn and tilt sliders),
   `setStrutOnly`, `start/stop`, `resize`, `dispose`, `supported`, DOM labels.
-- `src/physics/strutLight.ts` (pure, tested): the strut's own light, by Babinet's principle.
+- `src/physics/strutLight.ts` (pure, tested): the light the strut spreads, by Babinet's principle.
 - `src/app/strutTab.ts`: `StrutTab` owns the tab's state, the walkthrough, the panels and the
   PSF requests; `setShown(shown)` starts and stops its loop, `setTheme(mode)` recolours.
 - `main.ts`: a fourth tab, hash `#strut` (`#one-strut` too); the shared views are hidden there,
@@ -225,6 +225,6 @@ Choosing it before step 3 goes to step 3; going back before step 3 turns it off.
 - The star and beam start closer (x = −5.2 and −4.2) so the overview is less empty.
 - The screen image is drawn 1.7× brighter in 3D than in the flat panel (it is mostly faint light
   on black, and the spike was hard to see on the 3D screen).
-- The pink ticks marking the fan's edges are drawn into the image canvas, so they show on the 3D
-  screen too, where the fan's edges meet it.
+- The pink ticks marking the fan's edges are drawn on the flat image only; the 3D screen's texture
+  is the same image without them (on the screen they looked like stray pink bars).
 - On narrow screens the tab bar scrolls sideways instead of wrapping.

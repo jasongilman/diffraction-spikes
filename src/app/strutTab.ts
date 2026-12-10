@@ -62,7 +62,7 @@ const LAST_STEP = 5;
 const CAMERA_NOTES: Record<StrutCamera, string> = {
   overview: 'The whole path, from the star on the left to the screen on the right.',
   along: 'Looking along the strut: the fan faces you, opening out from the strut and closing onto the spike.',
-  across: 'Looking across the strut: in this direction the strut’s light doesn’t spread at all. It closes to the focus just as the starlight does, so the spike is thin.',
+  across: 'Looking across the strut: in this direction the light the strut spreads doesn’t spread at all. It closes to the focus just as the starlight does, so the spike is thin.',
   screen: 'From beside the lens, looking at the screen: the fan lands as the spike.',
 };
 
@@ -119,11 +119,13 @@ export class StrutTab {
   private readonly images = new Map<number, HTMLCanvasElement>();
   private clearImage: HTMLCanvasElement | null = null;
   private computing = false;
-  /** Show only the strut's light (Babinet: the pattern of the strip it blocks), by width. */
+  /** Show only the light the strut spreads (Babinet: the pattern of the strip it blocks), by width. */
   private strutOnly = false;
   private readonly ownImages = new Map<number, HTMLCanvasElement>();
 
   private readonly imageCanvas: HTMLCanvasElement;
+  /** The 3D screen's texture: the image without the flat view's markers. */
+  private readonly screenCanvas = document.createElement('canvas');
   private readonly openingSvg: SVGSVGElement;
   private readonly strutRect: SVGRectElement;
   private readonly fanArrows: SVGGElement;
@@ -136,6 +138,7 @@ export class StrutTab {
 
     this.imageCanvas = $<HTMLCanvasElement>('strut-image');
     this.imageCanvas.width = this.imageCanvas.height = IMAGE_SIZE;
+    this.screenCanvas.width = this.screenCanvas.height = IMAGE_SIZE;
 
     // The opening, seen from the star: pupil coordinates with y up.
     const host = $('strut-opening');
@@ -239,7 +242,7 @@ export class StrutTab {
     if (s === this.step) return;
     this.step = s;
     this.camera = STEPS[s].camera;
-    // Before step 3 there is no strut, so no strut's light to show alone.
+    // Before step 3 there is no strut, so no spread light to show alone.
     if (s < 3 && this.strutOnly) {
       this.strutOnly = false;
       this.scene?.setStrutOnly(false);
@@ -307,7 +310,7 @@ export class StrutTab {
     scene.setPaused(this.paused);
     scene.setStrut(this.angle, this.width);
     scene.setStep(this.step, this.camera ?? STEPS[this.step].camera);
-    scene.setImage(this.imageCanvas);
+    scene.setImage(this.screenCanvas);
     scene.onUnsupported = () => $('strut-scene-box').classList.add('unsupported');
     scene.setStrutOnly(this.strutOnly);
     scene.onUserMove = () => {
@@ -381,7 +384,7 @@ export class StrutTab {
 
   /** The image on the screen, for the current step, angle and width. Also the 3D screen's texture. */
   private drawImage(): void {
-    const c = this.imageCanvas;
+    const c = this.screenCanvas;
     const ctx = c.getContext('2d');
     if (!ctx) return;
     const n = c.width;
@@ -415,8 +418,15 @@ export class StrutTab {
       }
     }
     ctx.restore();
-    // Ticks at the rim where the fan lands (steps 3+), in the strut colour.
+    this.scene?.imageChanged();
+
+    // The flat view: the same image, with ticks where the fan's edges land (steps 3+).
+    const flat = this.imageCanvas.getContext('2d');
+    if (!flat) return;
+    flat.clearRect(0, 0, n, n);
+    flat.drawImage(c, 0, 0);
     if (this.step >= 3) {
+      const ctx = flat;
       const { nx, ny } = strutAxes(this.angle);
       const r = (fanReach(this.width) * h) / 1;
       ctx.save();
@@ -434,11 +444,10 @@ export class StrutTab {
       }
       ctx.restore();
     }
-    this.scene?.imageChanged();
   }
 
   /**
-   * The strut's own light for the current width, on the same scale as the full
+   * The light the strut spreads, for the current width, on the same scale as the full
    * image (both relative to the clear opening's peak), so its spike matches
    * the full image's and its centre is far fainter: the bright dot is the
    * starlight. Fast enough (a few ms) to compute here.
@@ -508,7 +517,7 @@ export class StrutTab {
       b.setAttribute('aria-pressed', String((b.dataset.strutShow === 'strut') === this.strutOnly));
     }
     $('strut-show-note').textContent = this.strutOnly
-      ? 'Only the strut’s light: the starlight comes in as before, but past the strut only the light the strut spreads (the pink fan) is drawn. On the screen that is the spike on its own, worked out from the strut’s shape (Babinet’s principle): the star’s bright dot, which is the starlight that went straight past, is gone.'
+      ? 'Only the light the strut spreads: the strut makes no light of its own, but it spreads some of the starlight sideways. The starlight comes in as before; past the strut only that spread light (the pink fan) is drawn. On the screen it is the spike on its own, worked out from the strut’s shape (Babinet’s principle). The star’s bright dot, the starlight that went straight past, is gone.'
       : '';
     $('strut-image-caption').textContent =
       this.step === 1
@@ -516,7 +525,7 @@ export class StrutTab {
         : this.step === 2
           ? 'The image on the screen, computed (log scale): the star as a dot with faint rings.'
           : this.strutOnly
-            ? 'Only the strut’s light, computed (log scale, same brightness scale as the full image): the spike. Pink ticks: where the fan’s edges land.'
+            ? 'Only the light the strut spreads, computed (log scale, same brightness scale as the full image): the spike on its own. Pink ticks: where the fan’s edges land.'
             : 'The image on the screen, computed (log scale). Pink ticks: where the fan’s edges land.';
     $('strut-pause').textContent = this.paused ? 'Play motion' : 'Pause motion';
 

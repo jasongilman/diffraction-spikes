@@ -19,7 +19,7 @@
 const Y_SAMPLES = 96;
 
 /**
- * Intensity of a strut's own light on a size × size grid in the raster
+ * Intensity of the light a strut spreads on a size × size grid in the raster
  * convention (row 0 = top, axis at (size/2, size/2)), `pixelScale` λ/D per
  * pixel, for a strut along 0° of width `width` (units of R). Normalised so
  * the clear opening's peak (π², its area squared) is 1: values compare

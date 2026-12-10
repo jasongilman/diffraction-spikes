@@ -21,7 +21,7 @@
 // sliders, dragging a circle, moving the screen, the log scale, pinning a curve, and loading the page at #diffraction.
 // Then the One strut tab: the URL hash, the 3D scene moving, the walkthrough, turning the strut (slider
 // and drag) without a recompute, the width slider recomputing, the camera buttons, the turn and tilt
-// sliders, Only the strut's light, and loading #strut.
+// sliders, Only the light the strut spreads, and loading #strut.
 // Saves a screenshot to --out (default: $TMPDIR/diffraction-spikes-smoke).
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -421,9 +421,9 @@ try {
   await page.waitForTimeout(300);
   check(
     (await page.getAttribute('[data-strut-show=strut]', 'aria-pressed')) === 'true' && (await imageSum()) !== sumAll && (await strut('computes')) === computesAll && /Babinet/.test(await page.textContent('#strut-show-note')),
-    "Only the strut's light shows the strut's own image",
+    'Only the light the strut spreads shows the spike on its own',
   );
-  check(!viewA.equals(await page.locator('#strut-scene-box').screenshot()), "the 3D view changes with the view and Only the strut's light");
+  check(!viewA.equals(await page.locator('#strut-scene-box').screenshot()), 'the 3D view changes with the view and the Show switch');
   await page.click('[data-strut-show=all]');
   for (let i = 0; i < 2; i++) await page.click('#strut-next');
   check((await strut('step')) === '5' && (await page.isDisabled('#strut-next')), 'Next stops at the last step');
