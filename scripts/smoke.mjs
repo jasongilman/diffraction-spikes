@@ -19,6 +19,9 @@
 // Diffraction tab: the URL hash, the ripple tank running, Pause and Step, the
 // default single slit settling close to the shadow-only reference, preset
 // sliders, dragging a circle, moving the screen, the log scale, pinning a curve, and loading the page at #diffraction.
+// Then the One strut tab: the URL hash, the 3D scene moving, the walkthrough, turning the strut (slider
+// and drag) without a recompute, the width slider recomputing, the camera buttons, the turn and tilt
+// sliders, Only the light the strut spreads, and loading #strut.
 // Saves a screenshot to --out (default: $TMPDIR/diffraction-spikes-smoke).
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -359,13 +362,87 @@ try {
   await page3.goto('http://localhost:4179/#diffraction');
   check((await page3.isVisible('#panel-diffraction')) && (await page3.isVisible('#wave-canvas')), 'loading #diffraction opens the diffraction tab');
   await page3.close();
+
+  // ---- One strut tab
+  await page.focus('#tab-diffraction');
+  await page.keyboard.press('ArrowRight');
+  check((await page.locator('#tab-strut').getAttribute('aria-selected')) === 'true' && (await page.isVisible('#panel-strut')), 'ArrowRight from the diffraction tab opens the one-strut tab');
+  check(/#strut$/.test(page.url()) && !(await page.isVisible('#views')), 'the one-strut tab sets the URL hash and shows its own views');
+  const strut = (k) => page.evaluate((key) => document.getElementById('strut-views').dataset[key], k);
+  const imageSum = () =>
+    page.evaluate(() => {
+      const c = document.getElementById('strut-image');
+      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      let s = 0;
+      for (let i = 0; i < d.length; i += 4) s = (s * 31 + d[i] + 7 * d[i + 1] + 13 * d[i + 2]) % 1e9;
+      return s;
+    });
+  check((await strut('step')) === '1' && (await page.isDisabled('#strut-back')), 'the walkthrough starts at step 1');
+  await page.locator('#strut-scene-box').scrollIntoViewIfNeeded();
+  const shot0 = await page.locator('#strut-scene-box').screenshot();
+  await page.waitForTimeout(400);
+  const shot1 = await page.locator('#strut-scene-box').screenshot();
+  check(!shot0.equals(shot1), 'the 3D scene draws and its wavefronts move');
+  for (let i = 0; i < 2; i++) await page.click('#strut-next');
+  check((await strut('step')) === '3' && /A strut blocks a strip/.test(await page.textContent('#strut-step-title')), 'Next walks to step 3, the strut');
+  check((await page.getAttribute('[data-strut-camera=along]', 'aria-pressed')) === 'true', 'step 3 looks along the strut');
+  await page.waitForFunction(() => Number(document.getElementById('strut-views').dataset.computes) >= 2, null, { timeout: 30000 });
+  const computes0 = await strut('computes');
+  const sum0 = await imageSum();
+  await page.$eval('#one-strut-angle', (el) => { el.value = '100'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+  await page.waitForTimeout(300);
+  check((await page.textContent('#one-strut-angle-value')) === '100°' && (await imageSum()) !== sum0 && (await strut('computes')) === computes0, 'turning the strut turns the image without recomputing it');
+  const ob = await page.locator('#strut-opening').boundingBox();
+  await page.mouse.move(ob.x + ob.width / 2, ob.y + ob.height * 0.15);
+  await page.mouse.down();
+  await page.mouse.move(ob.x + ob.width * 0.85, ob.y + ob.height / 2, { steps: 4 });
+  await page.mouse.up();
+  check((await page.textContent('#one-strut-angle-value')) === '0°', 'dragging the strut in the opening turns it');
+  await page.$eval('#one-strut-width', (el) => { el.value = '150'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+  await page.waitForFunction((n) => Number(document.getElementById('strut-views').dataset.computes) > n, Number(computes0), { timeout: 30000 });
+  check(/^0\.1\d* R$/.test(await page.textContent('#one-strut-width-value')), 'the width slider recomputes the image');
+  await page.click('[data-strut-camera=across]');
+  check((await page.getAttribute('[data-strut-camera=across]', 'aria-pressed')) === 'true', 'the camera buttons switch the 3D view');
+  await page.waitForTimeout(1200);
+  const viewA = await page.locator('#strut-scene-box').screenshot();
+  await page.$eval('#strut-turn', (el) => { el.value = '70'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+  await page.$eval('#strut-tilt', (el) => { el.value = '40'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+  await page.waitForTimeout(300);
+  check(
+    (await page.inputValue('#strut-turn')) === '70' && (await page.inputValue('#strut-tilt')) === '40' && (await page.locator('[data-strut-camera][aria-pressed=true]').count()) === 0,
+    'the turn and tilt sliders move the 3D view and release the camera button',
+  );
+  await page.click('[data-strut-camera=overview]');
+  await page.waitForTimeout(1200);
+  check((await page.inputValue('#strut-turn')) !== '70', 'the turn slider follows the camera');
+  const sumAll = await imageSum();
+  const computesAll = await strut('computes');
+  await page.click('[data-strut-show=strut]');
+  await page.waitForTimeout(300);
+  check(
+    (await page.getAttribute('[data-strut-show=strut]', 'aria-pressed')) === 'true' && (await imageSum()) !== sumAll && (await strut('computes')) === computesAll && /Babinet/.test(await page.textContent('#strut-show-note')),
+    'Only the light the strut spreads shows the spike on its own',
+  );
+  check(!viewA.equals(await page.locator('#strut-scene-box').screenshot()), 'the 3D view changes with the view and the Show switch');
+  await page.click('[data-strut-show=all]');
+  for (let i = 0; i < 2; i++) await page.click('#strut-next');
+  check((await strut('step')) === '5' && (await page.isDisabled('#strut-next')), 'Next stops at the last step');
+  await page.click('#strut-back');
+  check((await strut('step')) === '4', 'Back goes back a step');
+  await page.waitForTimeout(1200);
+  await page.screenshot({ path: join(outDir, 'strut.png'), fullPage: true });
+  const page4 = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  page4.on('pageerror', (e) => errors.push(e.message));
+  await page4.goto('http://localhost:4179/#strut');
+  check((await page4.isVisible('#panel-strut')) && (await page4.isVisible('#strut-scene-box')), 'loading #strut opens the one-strut tab');
+  await page4.close();
   check(errors.length === 0, `no console or page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`);
 } finally {
   await browser.close();
   await new Promise((r) => server.httpServer.close(r));
 }
 
-console.log(`screenshots: ${['page', 'camera', 'lens', 'diffraction'].map((n) => join(outDir, `${n}.png`)).join(', ')}`);
+console.log(`screenshots: ${['page', 'camera', 'lens', 'diffraction', 'strut'].map((n) => join(outDir, `${n}.png`)).join(', ')}`);
 if (failures.length) {
   console.error(`${failures.length} check(s) failed`);
   process.exit(1);

@@ -1,10 +1,11 @@
 # Diffraction spikes
 
-A single web page that explains **how diffraction spikes form**, in three tabs: **Telescopes**
+A single web page that explains **how diffraction spikes form**, in four tabs: **Telescopes**
 (reflecting telescopes' struts and mirror edges), **Camera** (a camera's iris: the six-blade
 iris of the iPhone 18 Pro's main camera, or a lens iris of 3 to 12 straight or curved blades; see
-[Camera](#camera)) and **Diffraction** (a ripple tank of waves meeting obstructions; see
-[Diffraction](#diffraction)). The tab is kept in the URL (`#camera`, `#diffraction`).
+[Camera](#camera)), **Diffraction** (a ripple tank of waves meeting obstructions; see
+[Diffraction](#diffraction)) and **One strut** (a 3D walkthrough of a single strut; see
+[One strut](#one-strut)). The tab is kept in the URL (`#camera`, `#diffraction`, `#strut`).
 
 **Live page:** https://jasongilman.github.io/diffraction-spikes/
 
@@ -170,6 +171,20 @@ angular-spectrum method carries the plane wave through it to the screen exactly
 (Rayleigh–Sommerfeld). For slits it matches the simulation (the smoke test checks the default
 slit to within 15% RMS); for circles and deep blocks the difference is what their roundness and
 depth do.
+
+### One strut
+
+The fourth tab follows one strut from the star to the image, in 3D and in five steps: starlight
+arrives as flat waves, a lens focuses it to a dot, a strut across the opening casts a thin shadow
+and spreads light sideways as a flat fan at right angles to itself, and the lens turns that fan
+into a line through the star, the spike. The light is drawn as translucent volumes, not rays: a
+gold beam with wavefronts moving along it, and a pink fan with bands flowing from the strut to the
+screen. Beside it are the opening as the star sees it (drag the strut to turn it) and the computed
+image on the screen; sliders set the strut's angle and width. **Turn** and **Tilt** sliders on the
+3D view's edges turn it without dragging. **Only the light the strut spreads** removes the starlight that goes
+straight past the strut, leaving its fan and the spike it makes (by Babinet's principle, the pattern
+of that strip as if it were an opening): the spike on its own. A lens stands in for the mirrors so
+the light's path stays straight. The spec is in [docs/STRUT_TAB_SPEC.md](docs/STRUT_TAB_SPEC.md).
 
 ### Exposure and display
 
@@ -355,8 +370,9 @@ presets, bare square and round mirrors, the strut-width slider, the Light button
 new image), the "?" help buttons (Enter, Space, Escape, focus and click), the Camera tab (its URL
 hash, 12, 6 and 0 spikes at f/1.8, f/4 and f/1.48, the f-number slider, dragging the iris, its
 lights and help, the chart; the lens iris with 7, 5, 12 and 9 straight blades and 9 curved ones at
-f/2.8 and f/8, and back to the iPhone; the arrow keys between tabs, and loading `#camera`), and
-that the console stays free of errors, and saves screenshots of both tabs and the lens iris
+f/2.8 and f/8, and back to the iPhone; the arrow keys between tabs, and loading `#camera`), the
+Diffraction and One strut tabs (see the header of `scripts/smoke.mjs`), and that the console stays
+free of errors, and saves screenshots of both tabs and the lens iris
 (`--out DIR` to choose where).
 
 Source layout: `src/main.ts` (the page: state, tabs, wiring, photon exposure), `src/app` (strut
