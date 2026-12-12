@@ -90,6 +90,13 @@ export class ArticleTab {
     for (const e of this.embeds.values()) {
       if (inArticle) e.slot.append(...e.nodes);
       else e.home.after(...e.nodes);
+      // In the article, the sections' h2 and h3 headings sit under its own h2s.
+      for (const n of e.nodes) {
+        for (const h of n.querySelectorAll<HTMLElement>('h2, h3')) {
+          if (inArticle) h.setAttribute('aria-level', String(Number(h.tagName[1]) + 1));
+          else h.removeAttribute('aria-level');
+        }
+      }
     }
   }
 }

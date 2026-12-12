@@ -30,6 +30,8 @@ interface Job {
   options: PsfOptions;
   resolve: (r: PsfResult) => void;
   reject: (e: Error) => void;
+  /** Other callers waiting on the same result: the job is never replaced while they wait. */
+  shared: boolean;
 }
 
 /** Results kept: each is about 0.5 MB (a 256² PSF and a 256² pupil). */
@@ -73,6 +75,7 @@ export class PsfQueue {
     // The same request already queued or running: share it.
     const same = this.running?.key === key ? this.running : this.waiting.find((j) => j.key === key);
     if (same) {
+      same.shared = true;
       return new Promise((resolve, reject) => {
         const { resolve: r0, reject: e0 } = same;
         same.resolve = (r) => {
@@ -86,10 +89,10 @@ export class PsfQueue {
       });
     }
     return new Promise((resolve, reject) => {
-      // Replace this owner's request that hasn't started yet.
-      const i = this.waiting.findIndex((j) => j.owner === owner);
+      // Replace this owner's request that hasn't started yet, unless another caller shares it.
+      const i = this.waiting.findIndex((j) => j.owner === owner && !j.shared);
       if (i >= 0) this.waiting.splice(i, 1)[0].reject(new ReplacedError());
-      this.waiting.push({ id: this.nextId++, key, owner, config, options, resolve, reject });
+      this.waiting.push({ id: this.nextId++, key, owner, config, options, resolve, reject, shared: false });
       this.pump();
     });
   }

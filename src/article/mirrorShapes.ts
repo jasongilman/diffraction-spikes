@@ -6,11 +6,10 @@ import type { ApertureId, LightId, TelescopeConfig } from '../config/types';
 import { LIGHTS } from '../config/light';
 import { sanitizeConfig } from '../config/parse';
 import { spikeDirections } from '../physics/spikes';
-import { watchVisibility } from '../app/lifecycle';
 import { ARTICLE_PSF_OPTIONS, ReplacedError, psfQueue } from './psfQueue';
 import { StarView } from './starView';
 import { PupilDrawing } from './pupil';
-import { el, toggleGroup } from './dom';
+import { el, toggleGroup, watchOnScreen } from './dom';
 
 const SHAPE_TEXT: Partial<Record<ApertureId, { label: string; note: string }>> = {
   circle: { label: 'Circle', note: 'A round edge spreads light evenly in every direction: rings, and no spikes.' },
@@ -25,7 +24,7 @@ const SHAPE_TEXT: Partial<Record<ApertureId, { label: string; note: string }>> =
 const LIGHT_TEXT: Partial<Record<LightId, { label: string; note: string }>> = {
   mono: { label: 'One wavelength', note: 'One wavelength: every ring and fringe is sharp.' },
   filter: { label: 'Narrow band (25%)', note: 'A band of wavelengths 25% wide, like one of Roman’s filters: each makes its pattern at a different size, so the fine detail starts to blur.' },
-  wide: { label: 'Wide band (73%)', note: 'A band 73% wide, like Roman’s widest filter: the patterns of the different wavelengths blur together, but the spikes stay.' },
+  wide: { label: 'Wide band (73%)', note: 'A band 73% wide, like Roman’s widest filter: the patterns of the different wavelengths blur together.' },
 };
 
 export interface MirrorShapesOptions {
@@ -87,7 +86,7 @@ export class MirrorShapesFigure {
     this.note.setAttribute('aria-live', 'polite');
     this.element.append(views, controls, this.note);
 
-    watchVisibility(this.element, (v) => {
+    watchOnScreen(this.element, (v) => {
       this.onScreen = v;
       if (v) this.render();
     });
@@ -109,7 +108,9 @@ export class MirrorShapesFigure {
     this.pupil.label = `A ${shape.toLowerCase()} mirror`;
     this.star.label = `A star through a ${shape.toLowerCase()} mirror in ${light} light: ${spikes ? `${spikes} spikes` : 'rings and no spikes'}`;
     this.readout.textContent = spikes ? `${spikes} spikes` : 'No spikes';
-    const parts = [this.opts.shapes.length > 1 ? SHAPE_TEXT[this.shape]?.note : '', LIGHT_TEXT[this.light]?.note].filter(Boolean);
+    let lightNote = LIGHT_TEXT[this.light]?.note ?? '';
+    if (this.light === 'wide') lightNote = lightNote.replace(/\.$/, spikes ? ', but the spikes stay.' : ', and the rings smooth into a soft glow.');
+    const parts = [this.opts.shapes.length > 1 ? SHAPE_TEXT[this.shape]?.note : '', lightNote].filter(Boolean);
     this.note.textContent = parts.join(' ');
     if (!this.onScreen) return;
     // Twice the usual sampling (0.25 λ/D a pixel, ±32 λ/D across): the rings are 1 λ/D apart.

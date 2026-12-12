@@ -1,4 +1,23 @@
 /** Small DOM helpers for the article's figures. */
+import { watchVisibility, type Disposer } from '../app/lifecycle';
+
+/**
+ * Like watchVisibility, but only from the IntersectionObserver's first report:
+ * a figure far below the fold, or in a hidden tab, is not on screen at first.
+ */
+export function watchOnScreen(target: Element, onChange: (onScreen: boolean) => void): Disposer {
+  if (typeof IntersectionObserver === 'undefined') {
+    onChange(true);
+    return () => {};
+  }
+  let ready = false;
+  const dispose = watchVisibility(target, (v) => {
+    if (ready) onChange(v);
+  });
+  ready = true;
+  return dispose;
+}
+
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 export function svgEl<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number> = {}): SVGElementTagNameMap[K] {

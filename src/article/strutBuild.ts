@@ -3,17 +3,16 @@
  * Plays on its own while it is on screen (unless the reader prefers reduced
  * motion), and the slider and buttons step through it by hand.
  */
-import type { LightId, PresetId, Strut, TelescopeConfig } from '../config/types';
+import type { LightId, PresetId, PsfResult, Strut, TelescopeConfig } from '../config/types';
 import { PRESETS } from '../config/presets';
 import { LIGHTS } from '../config/light';
 import { sanitizeConfig } from '../config/parse';
 import { spikeDirections } from '../physics/spikes';
 import { rimPoint } from '../app/strutEditor';
-import { watchVisibility } from '../app/lifecycle';
 import { ARTICLE_PSF_OPTIONS, ReplacedError, psfQueue } from './psfQueue';
 import { StarView } from './starView';
 import { PupilDrawing } from './pupil';
-import { button, el } from './dom';
+import { button, el, watchOnScreen } from './dom';
 
 export interface StrutBuildOptions {
   preset: PresetId;
@@ -46,6 +45,10 @@ export class StrutBuildFigure {
   private onScreen = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private fetched = false;
+  /** Each frame's star once computed: kept here, so the shared cache can't take them away mid-play. */
+  private readonly psfs: (PsfResult | undefined)[] = [];
+  /** Owner of the request for the next frame while playing. */
+  private readonly ahead = {};
   private readonly pupil: PupilDrawing;
   private readonly star: StarView;
   private readonly slider: HTMLInputElement;
@@ -87,13 +90,13 @@ export class StrutBuildFigure {
     this.slider.step = '1';
     this.slider.setAttribute('aria-label', `Struts in ${opts.name}`);
     this.slider.addEventListener('input', () => this.go(Number(this.slider.value)));
-    this.readout = el('output', 'af-readout');
+    // Not a live region: it changes on every frame while playing.
+    this.readout = el('span', 'af-readout');
     controls.append(this.playBtn, back, this.slider, next, this.readout);
     this.note = el('p', 'af-note');
-    this.note.setAttribute('aria-live', 'polite');
     this.element.append(views, controls, this.note);
 
-    watchVisibility(this.element, (v) => {
+    watchOnScreen(this.element, (v) => {
       this.onScreen = v;
       if (v) this.prefetch();
       this.schedule();
@@ -125,7 +128,8 @@ export class StrutBuildFigure {
     this.fetched = true;
     this.frames.forEach((c, k) =>
       psfQueue.compute({}, c, this.options).then(
-        () => {
+        (psf) => {
+          this.psfs[k] = psf;
           if (k === this.frame) this.render();
           else this.schedule();
         },
@@ -141,7 +145,16 @@ export class StrutBuildFigure {
     const last = this.frame === this.frames.length - 1;
     const nextFrame = last ? 0 : this.frame + 1;
     // Wait for the next frame's star before moving on.
-    if (!psfQueue.has(this.frames[nextFrame], this.options)) return;
+    if (!this.psfs[nextFrame]) {
+      psfQueue.compute(this.ahead, this.frames[nextFrame], this.options).then(
+        (psf) => {
+          this.psfs[nextFrame] = psf;
+          this.schedule();
+        },
+        () => {},
+      );
+      return;
+    }
     this.timer = setTimeout(() => this.show(nextFrame), last ? END_MS : STEP_MS);
   }
 
@@ -156,10 +169,19 @@ export class StrutBuildFigure {
 
     const newest = this.struts[k - 1];
     this.star.setMarkers(newest ? [newest.angle + 90, newest.angle + 270] : [], newest ? [TICK, TICK] : []);
+    // Announce only the steps the reader takes, not every frame of the autoplay.
+    this.note.setAttribute('aria-live', this.playing ? 'off' : 'polite');
     this.note.textContent = this.explain(k);
 
+    const have = this.psfs[k];
+    if (have) {
+      this.star.setStatus('');
+      this.star.show(have);
+      return;
+    }
     psfQueue.compute(this, config, this.options).then(
       (psf) => {
+        this.psfs[k] = psf;
         if (this.frame !== k) return;
         this.star.setStatus('');
         this.star.show(psf);
@@ -176,7 +198,7 @@ export class StrutBuildFigure {
   private renderControls(): void {
     const k = this.frame;
     this.playBtn.textContent = this.playing ? 'Pause' : 'Play';
-    this.playBtn.setAttribute('aria-pressed', String(!this.playing));
+    this.playBtn.setAttribute('aria-label', `${this.playing ? 'Pause' : 'Play'} ${this.name}’s struts being added`);
     if (this.slider.value !== String(k)) this.slider.value = String(k);
     const spikes = 2 * spikeDirections(this.frames[k]).length;
     this.slider.setAttribute('aria-valuetext', `${plural(k, 'strut')}, ${plural(spikes, 'spike')}`);

@@ -7,10 +7,9 @@ import { CAMERA_WAVELENGTH_UM, LIGHTS } from '../config/light';
 import { irisFor } from '../physics/irisModels';
 import { IrisEditor } from '../app/irisEditor';
 import { EDGE_TICK_COLORS } from '../app/cameraTab';
-import { watchVisibility } from '../app/lifecycle';
 import { ARTICLE_PSF_OPTIONS, ReplacedError, psfQueue } from './psfQueue';
 import { StarView } from './starView';
-import { el, toggleGroup } from './dom';
+import { el, toggleGroup, watchOnScreen } from './dom';
 
 const START_F = 1.8;
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -51,7 +50,7 @@ export class IrisFigure {
     this.note.setAttribute('aria-live', 'polite');
     this.element.append(views, controls, this.note);
 
-    watchVisibility(this.element, (v) => {
+    watchOnScreen(this.element, (v) => {
       this.onScreen = v;
       if (v) this.render();
     });

@@ -704,7 +704,7 @@ body {
 
 /* One iris blade, traced from iFixit's photo. */
 .af-blade { display: block; width: 100%; height: auto; }
-.af-blade-body { fill: var(--blade); fill-opacity: 0.85; stroke: var(--blade-edge); stroke-width: 0.008; }
+.af-blade-body { fill: color-mix(in srgb, var(--fg) 30%, var(--bg)); stroke: var(--blade-edge); stroke-width: 0.008; }
 .af-blade-edge { stroke-width: 0.045; stroke-linecap: round; }
 .af-blade-edge.long { stroke: var(--edge-long); }
 .af-blade-edge.nub { stroke: var(--edge-nub); }
