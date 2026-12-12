@@ -17,6 +17,8 @@ import type { Iris, Pt } from '../physics/iris';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const PIN_R = 0.055;
+/** Numbers each editor's clip path, so two editors on one page don't share an id. */
+let nextClipId = 1;
 
 export interface IrisEditorCallbacks {
   /** The iris should move to `rotor`. */
@@ -61,11 +63,12 @@ export class IrisEditor {
     this.plate = svg('path', { class: 'plate', 'fill-rule': 'evenodd' });
     this.ring = svg('g', { class: 'ring' });
     this.clipCircle = svg('circle', { r: 2 });
-    const clip = svg('clipPath', { id: 'iris-housing' });
+    const clipId = `iris-housing-${nextClipId++}`;
+    const clip = svg('clipPath', { id: clipId });
     clip.append(this.clipCircle);
     const defs = svg('defs');
     defs.append(clip);
-    this.bladeLayer = svg('g', { class: 'blades', 'clip-path': 'url(#iris-housing)' });
+    this.bladeLayer = svg('g', { class: 'blades', 'clip-path': `url(#${clipId})` });
     this.pinLayer = svg('g', { class: 'pins' });
     this.openingPath = svg('path', { class: 'opening' });
     this.edgeLayer = svg('g', { class: 'edges' });

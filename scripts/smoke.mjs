@@ -25,6 +25,10 @@
 // Then the Roman model tab: the URL hash, NASA's model loading, hiding parts, Optics only and Show
 // all, the view from the star and the overlay of the preset's struts, the comparison table, the
 // button that opens the Roman preset on the Telescopes tab, and loading #roman.
+// Then the Article tab (the default, with no hash): the Diffraction and One strut tabs' sections in
+// line and back in their tabs when those open, the strut-by-strut figures (Roman 12, Hubble 4 with a
+// parallel strut), the mirror shapes, the iPhone iris figure (12 spikes at f/1.8, 6 at f/4), the
+// photo placeholders, and the links to other tabs.
 // Saves a screenshot to --out (default: $TMPDIR/diffraction-spikes-smoke).
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -79,7 +83,7 @@ try {
       }
     };
   });
-  await page.goto('http://localhost:4179/');
+  await page.goto('http://localhost:4179/#telescope');
   await page.evaluate(() => document.querySelector('.controls')?.scrollIntoView({ block: 'start' }));
   const count = () => page.textContent('#spike-count');
 
@@ -219,9 +223,9 @@ try {
     check((await camCount()) === n, `f/${stop} shows ${n} spikes`);
     check(done, `f/${stop} computes a new image`);
   }
-  check((await page.locator('.iris-editor .edge').count()) === 12, 'the iris draws 12 straight edges at f/1.8');
-  check((await page.locator('.iris-editor .ring-pin').count()) === 6 && (await page.locator('.iris-editor .fixed-pin').count()) === 6, 'the iris draws its 6 ring pins and 6 fixed pins');
-  const ringAt = () => page.getAttribute('.iris-editor .ring', 'transform');
+  check((await page.locator('#iris-host .iris-editor .edge').count()) === 12, 'the iris draws 12 straight edges at f/1.8');
+  check((await page.locator('#iris-host .iris-editor .ring-pin').count()) === 6 && (await page.locator('#iris-host .iris-editor .fixed-pin').count()) === 6, 'the iris draws its 6 ring pins and 6 fixed pins');
+  const ringAt = () => page.getAttribute('#iris-host .iris-editor .ring', 'transform');
   const ring18 = await ringAt();
   await page.click('[data-stop="4"]');
   check((await ringAt()) !== ring18, `closing the iris turns the ring (${ring18} → ${await ringAt()})`);
@@ -230,8 +234,8 @@ try {
   await page.keyboard.press('ArrowRight');
   check((await fValue()) !== 'f/1.80', `an arrow key steps the f-number (f/1.80 → ${await fValue()})`);
   await page.click('[data-stop="1.8"]');
-  await page.locator('.iris-editor').scrollIntoViewIfNeeded();
-  const ib = await page.locator('.iris-editor').boundingBox();
+  await page.locator('#iris-host .iris-editor').scrollIntoViewIfNeeded();
+  const ib = await page.locator('#iris-host .iris-editor').boundingBox();
   const icx = ib.x + ib.width / 2;
   const icy = ib.y + ib.height / 2;
   await page.mouse.move(icx + ib.width * 0.3, icy);
@@ -270,8 +274,8 @@ try {
     const done = await recomputes(() => page.locator('#blade-count').fill(n));
     check(done && (await camCount()) === spikes, `${n} straight blades make ${spikes} spikes`);
   }
-  check((await page.locator('.iris-editor .blade').count()) === 9 && (await page.locator('.iris-editor .fixed-pin').count()) === 9, 'the iris draws 9 blades and their 9 pivots');
-  check((await page.locator('.iris-editor .edge').count()) === 9, 'the iris draws the opening’s 9 edges');
+  check((await page.locator('#iris-host .iris-editor .blade').count()) === 9 && (await page.locator('#iris-host .iris-editor .fixed-pin').count()) === 9, 'the iris draws 9 blades and their 9 pivots');
+  check((await page.locator('#iris-host .iris-editor .edge').count()) === 9, 'the iris draws the opening’s 9 edges');
   check(await recomputes(() => page.click('[data-blade-edges=curved]')), 'curved blades compute a new image');
   await page.click('[data-stop="2.8"]');
   check((await camCount()) === '0', '9 curved blades at f/2.8 make a glow, not spikes');
@@ -294,7 +298,7 @@ try {
   await page.focus('#tab-camera');
   await page.keyboard.press('ArrowLeft');
   check((await page.locator('#tab-telescope').getAttribute('aria-selected')) === 'true' && (await page.isVisible('#panel-telescope')), 'ArrowLeft moves to the telescope tab');
-  check(!/#camera/.test(page.url()), 'the telescope tab clears the hash');
+  check(/#telescope$/.test(page.url()), 'the telescope tab sets its hash');
   check((await count()) === '6' && (await page.isVisible('#view-3d')), 'the telescope tab keeps its state (Keck, 6) and the 3D view');
   const page2 = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   page2.on('pageerror', (e) => errors.push(e.message));
@@ -480,13 +484,71 @@ try {
   await page5.goto('http://localhost:4179/#roman');
   check((await page5.isVisible('#panel-roman')) && (await page5.isVisible('#roman-scene-box')), 'loading #roman opens the Roman tab');
   await page5.close();
+
+  // ---------------------------------------------------------------- Article tab
+  const art = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  art.on('pageerror', (e) => errors.push(e.message));
+  art.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
+  await art.goto('http://localhost:4179/');
+  check(
+    (await art.locator('#tab-article').getAttribute('aria-selected')) === 'true' && (await art.isVisible('#panel-article')) && !(await art.isVisible('#views')),
+    'no hash opens the Article tab, without the sensor views',
+  );
+  const inArticle = (id) => art.evaluate((i) => document.getElementById(i)?.closest('.tab-panel')?.id, id);
+  check(
+    (await inArticle('strut-views')) === 'panel-article' && (await inArticle('wave-views')) === 'panel-article' && (await inArticle('wave-controls')) === 'panel-article',
+    'the One strut and Diffraction sections are in the article',
+  );
+  check((await art.locator('.af-placeholder').count()) === 5, 'each photo still to add shows a placeholder');
+
+  const roman = art.locator('[data-figure=build-roman]');
+  await roman.scrollIntoViewIfNeeded();
+  for (let i = 0; i < 6; i++) await roman.locator('button[aria-label="Add the next strut"]').click();
+  check(/^6 of 6 struts · 12 spikes$/.test(await roman.locator('.af-readout').textContent()), 'Roman’s six struts make 12 spikes');
+  check((await roman.locator('button.btn-primary').textContent()) === 'Play', 'stepping by hand pauses the playback');
+  await art.waitForFunction(() => !document.querySelector('[data-figure=build-roman] .af-star-status')?.textContent, null, { timeout: 30000 }).catch(() => {});
+  check((await roman.locator('.af-star-status').textContent()) === '', 'the Roman star is computed');
+  const hubble = art.locator('[data-figure=build-hubble]');
+  await hubble.scrollIntoViewIfNeeded();
+  await hubble.locator('input[type=range]').fill('3');
+  check(/^3 of 4 struts · 4 spikes$/.test(await hubble.locator('.af-readout').textContent()) && /parallel to strut 1/.test(await hubble.locator('.af-note').textContent()), 'Hubble’s third strut is parallel to its first: still 4 spikes');
+
+  const mirrors = art.locator('[data-figure=mirrors]');
+  await mirrors.scrollIntoViewIfNeeded();
+  check((await mirrors.locator('.af-readout').textContent()) === '6 spikes', 'the mirror figure opens on JWST (6 spikes)');
+  await mirrors.locator('button', { hasText: 'Square' }).click();
+  check((await mirrors.locator('.af-readout').textContent()) === '4 spikes', 'a square mirror makes 4 spikes');
+  await mirrors.locator('button', { hasText: 'Circle' }).click();
+  check((await mirrors.locator('.af-readout').textContent()) === 'No spikes', 'a round mirror makes none');
+
+  const irisFig = art.locator('[data-figure=iris]');
+  await irisFig.scrollIntoViewIfNeeded();
+  check(/f\/1\.80 · 12 spikes/.test(await irisFig.locator('.af-readout').textContent()), 'the iPhone iris figure opens at f/1.8 with 12 spikes');
+  await irisFig.locator('button', { hasText: 'f/4' }).click();
+  check(/f\/4\.00 · 6 spikes/.test(await irisFig.locator('.af-readout').textContent()), 'at f/4 it has 6');
+  check((await art.locator('[data-figure=blade] svg .af-blade-edge').count()) === 2, 'the blade drawing marks its two straight segments');
+  await art.waitForTimeout(2000);
+  await art.screenshot({ path: join(outDir, 'article.png'), fullPage: true });
+
+  await art.click('#panel-article a[data-goto-tab=diffraction]');
+  check(
+    (await art.isVisible('#panel-diffraction')) && (await inArticle('wave-views')) === 'panel-diffraction' && (await inArticle('strut-views')) === 'panel-strut',
+    'opening another tab moves the sections back to their own tabs',
+  );
+  check(/#diffraction$/.test(art.url()), 'the article’s link opens the Diffraction tab');
+  await art.click('#tab-article');
+  check((await inArticle('wave-views')) === 'panel-article' && art.url().endsWith('/'), 'back on the article, the sections return and the hash clears');
+  await art.close();
+
   check(errors.length === 0, `no console or page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`);
 } finally {
   await browser.close();
   await new Promise((r) => server.httpServer.close(r));
 }
 
-console.log(`screenshots: ${['page', 'camera', 'lens', 'diffraction', 'strut', 'roman'].map((n) => join(outDir, `${n}.png`)).join(', ')}`);
+console.log(`screenshots: ${['page', 'camera', 'lens', 'diffraction', 'strut', 'roman', 'article'].map((n) => join(outDir, `${n}.png`)).join(', ')}`);
 if (failures.length) {
   console.error(`${failures.length} check(s) failed`);
   process.exit(1);

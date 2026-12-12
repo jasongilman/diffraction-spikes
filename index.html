@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Diffraction spikes: why stars look like stars</title>
-  <meta name="claude:search" content="An interactive explainer of diffraction spikes in five tabs. Telescopes: drag struts around a mirror and watch a star's spikes build up photon by photon. Camera: close a phone or lens iris and see its star change. Diffraction: a ripple tank where waves pass slits, edges and circles, with a screen graph of the light. One strut: a 3D walkthrough of how a single strut spreads starlight into a fan that becomes a spike. Roman model: NASA's 3D model of the Roman Space Telescope, with parts to hide and its struts compared with the Telescopes tab." />
+  <title>How the iPhone 18 Pro camera is similar to the Roman Space Telescope</title>
+  <meta name="claude:search" content="An interactive explainer of diffraction spikes in six tabs. Article: a blog post on why the Roman Space Telescope's stars and an iPhone 18 Pro photo of the sun both have 12 spikes, with the simulations in line. Telescopes: drag struts around a mirror and watch a star's spikes build up photon by photon. Camera: close a phone or lens iris and see its star change. Diffraction: a ripple tank where waves pass slits, edges and circles, with a screen graph of the light. One strut: a 3D walkthrough of how a single strut spreads starlight into a fan that becomes a spike. Roman model: NASA's 3D model of the Roman Space Telescope, with parts to hide and its struts compared with the Telescopes tab." />
   <meta name="description" content="An interactive explainer of how a telescope's spider vanes and mirror shape, and a camera's iris, produce diffraction spikes, with a ripple tank showing how waves diffract around obstructions." />
   <link rel="stylesheet" href="/src/app/styles.css" />
   <script>
@@ -30,14 +30,269 @@
 
   <main class="wrap">
     <div class="tabs" role="tablist" aria-label="Topics">
-      <button type="button" class="tab" role="tab" id="tab-telescope" aria-controls="panel-telescope" aria-selected="true">Telescopes</button>
+      <button type="button" class="tab" role="tab" id="tab-article" aria-controls="panel-article" aria-selected="true">Article</button>
+      <button type="button" class="tab" role="tab" id="tab-telescope" aria-controls="panel-telescope" aria-selected="false" tabindex="-1">Telescopes</button>
       <button type="button" class="tab" role="tab" id="tab-camera" aria-controls="panel-camera" aria-selected="false" tabindex="-1">Camera</button>
       <button type="button" class="tab" role="tab" id="tab-diffraction" aria-controls="panel-diffraction" aria-selected="false" tabindex="-1">Diffraction</button>
       <button type="button" class="tab" role="tab" id="tab-strut" aria-controls="panel-strut" aria-selected="false" tabindex="-1">One strut</button>
       <button type="button" class="tab" role="tab" id="tab-roman" aria-controls="panel-roman" aria-selected="false" tabindex="-1">Roman model</button>
     </div>
 
-    <div class="tab-panel" id="panel-telescope" role="tabpanel" aria-labelledby="tab-telescope">
+    <div class="tab-panel" id="panel-article" role="tabpanel" aria-labelledby="tab-article">
+    <article class="article">
+      <header class="article-head">
+        <h1>How the iPhone 18 Pro camera is similar to the Roman Space Telescope</h1>
+      </header>
+
+      <p>
+        AGU was last week, and on Monday NASA showed off the first images from the Nancy Grace Roman
+        Space Telescope. NASA Administrator Jared Isaacman, Julie McEnery, and other members of the
+        Roman team walked through them, and they are beautiful. I was especially excited because I had
+        a small part in helping plan the cloud-based data processing and the data transfers through
+        ground stations. It’s amazing to see something come to fruition after many years of work.
+      </p>
+
+      <figure class="article-figure wide">
+        <img data-photo="carina-nebula.jpg" data-slot="Roman’s image of the Carina Nebula (NASA)" alt="The Roman Space Telescope’s image of the Carina Nebula" />
+        <figcaption>Roman’s image of the Carina Nebula. Credit: NASA.</figcaption>
+      </figure>
+
+      <p>
+        Looking at the images, I noticed that the bright stars had 12 spikes in a pattern that looked a
+        lot like a picture my iPhone 18 Pro took of the sun that same morning.
+      </p>
+
+      <figure class="article-figure">
+        <div class="article-photo-pair">
+          <img data-photo="roman-star.jpg" data-slot="A bright star from Roman’s first images, cropped close (NASA)" alt="A bright star in one of Roman’s first images, with 12 spikes" />
+          <img data-photo="iphone-sun.jpg" data-slot="The iPhone 18 Pro photo of the sun, at f/1.8" alt="The sun photographed with an iPhone 18 Pro, with 12 spikes" />
+        </div>
+        <figcaption>
+          Left: a star in Roman’s first images (NASA). Right: the sun through my iPhone 18 Pro. Each has
+          12 spikes. Where do they come from?
+        </figcaption>
+      </figure>
+
+      <p>
+        I wanted to know why they looked so similar. Why were there 12 spikes, and what caused them?
+        Did an iPhone and a giant NASA telescope have something in common in their image sensors or
+        optics? Astronomers already know the answer, but I thought the reasons were worth sharing. Along
+        the way I built some interactive physics simulations of different camera and space telescope
+        hardware to make it easier to understand.
+      </p>
+      <p>
+        A big caveat: I’m not an astronomer or an optical engineer. If I’ve gotten something wrong, or
+        you can explain part of it more clearly, I’d love to hear from you.
+      </p>
+
+      <h2>Diffraction spikes</h2>
+      <p>
+        The spikes are called diffraction spikes, and they come from the telescope’s physical hardware,
+        not from the star itself or the image sensor.
+      </p>
+      <p>
+        Telescopes like Roman are reflecting telescopes, which collect light with mirrors instead of
+        lenses. They have a large curved primary mirror, a smaller secondary mirror, and an image
+        sensor. Starlight bounces off the primary up to the secondary, which sends it back down through
+        a hole in the primary to the sensor. The secondary mirror is held in place by struts, which on
+        Roman are six support tubes. Those struts cause the spikes.
+      </p>
+
+      <figure class="article-figure">
+        <img data-photo="roman-support-tubes.jpg" data-slot="Roman’s telescope with an arrow to the support tubes (NASA/Chris Gunn)" alt="The Roman Space Telescope’s telescope assembly, with an arrow pointing to the tubes that hold the secondary mirror" />
+        <figcaption>
+          These tubes make the spikes. Credit: NASA/Chris Gunn. (You can take NASA’s 3D model of Roman
+          apart on the <a href="#roman" data-goto-tab="roman">Roman model</a> tab.)
+        </figcaption>
+      </figure>
+
+      <blockquote class="pull-quote"><p>If the tubes block light, how are they creating lines of light?</p></blockquote>
+
+      <p>
+        A strut blocks a thin strip of a star’s light on its way into the telescope. The blocked light
+        is simply gone, but the light passing on either side of the gap spreads out at right angles to
+        the strut. The thinner the strut, the farther the light spreads, and the longer the strut, the
+        thinner the streak. So every star gets a streak through it, perpendicular to the strut and
+        pointing both ways. The streak is always there, but it’s only bright enough to see around bright
+        stars.
+      </p>
+
+      <figure class="article-figure article-embed-figure">
+        <div class="article-embed" data-embed="strut"></div>
+        <figcaption>
+          One strut, followed from the star to the image. Step through it, turn the view, and drag the
+          strut. Also on the <a href="#strut" data-goto-tab="strut">One strut</a> tab.
+        </figcaption>
+      </figure>
+
+      <h2>Why does blocking light cause diffraction?</h2>
+      <p>
+        Space is filled with an electromagnetic field. Shake an electric charge and the field ripples
+        outward, the way a pond ripples when you drop a stone in. Those ripples are light, and they
+        travel at the speed of light.
+      </p>
+      <p>
+        Those waves carry energy. Put a bar in the way, in water or in light, and it leaves a shadow
+        behind it. On an open stretch of wave, each part is flanked by neighbors moving the same way, so
+        the wave keeps going straight. At the edge of the shadow, the wave has nothing beside it on one
+        side, so some of it spreads sideways into the shadow while the rest keeps going forward. This
+        bending around an obstacle is called diffraction.
+      </p>
+      <p>
+        You can see how different objects affect a wave in the wave pool simulation below. Add objects,
+        drag them around, resize them, and watch the effect on a screen you can reposition.
+      </p>
+
+      <figure class="article-figure article-embed-figure">
+        <div class="article-embed" data-embed="diffraction"></div>
+        <figcaption>
+          The wave pool: waves come in from the left. Drag the dashed screen to move it. Also on the
+          <a href="#diffraction" data-goto-tab="diffraction">Diffraction</a> tab.
+        </figcaption>
+      </figure>
+
+      <h2>Why does Roman have 12 spikes?</h2>
+      <p>
+        Roman has six struts holding its secondary mirror. Each strut causes two spikes, on opposite
+        sides of the star’s center, so six struts make 12.
+      </p>
+
+      <figure class="article-figure">
+        <div data-figure="build-roman"></div>
+        <figcaption>Roman’s six struts, added one at a time.</figcaption>
+      </figure>
+
+      <p>
+        If the struts had been exactly opposite each other, their spikes would overlap and you would see
+        six. Hubble is built that way. It has four struts in a cross, and opposite struts line up, so
+        their spikes overlap and you see only four.
+      </p>
+
+      <figure class="article-figure">
+        <div data-figure="build-hubble"></div>
+        <figcaption>Hubble’s four struts, added one at a time.</figcaption>
+      </figure>
+
+      <p>
+        The primary mirror also causes diffraction at its edges. When the edge is curved, like on Roman
+        and Hubble, it spreads the light out evenly in every direction, which makes faint rings around
+        the star instead of spikes. The rings are easiest to see in a single wavelength. Real images
+        usually mix many wavelengths, and because each wavelength makes rings of a different size, they
+        blur together.
+      </p>
+
+      <figure class="article-figure">
+        <div data-figure="circle"></div>
+        <figcaption>A round mirror with nothing in front of it, in one wavelength and in many.</figcaption>
+      </figure>
+
+      <p>
+        Straight edges, like those on a hexagonal or square mirror, make the pattern much more
+        noticeable. JWST’s diffraction pattern is wild. Its primary mirror is made of 18 hexagonal
+        segments with small gaps between them, and in a single wavelength you can see a fascinating
+        pattern of light and dark.
+      </p>
+
+      <figure class="article-figure">
+        <div data-figure="mirrors"></div>
+        <figcaption>
+          The star each mirror shape makes. Pick a shape, and how wide a band of wavelengths the light
+          has.
+        </figcaption>
+      </figure>
+
+      <h2>Why did my iPhone 18 Pro photo have 12 spikes?</h2>
+      <p>
+        The iPhone gets to 12 a different way. The iPhone 18 Pro is the first iPhone with an adjustable
+        aperture: a ring of six thin blades in the main camera that opens and closes, with settings from
+        f/1.48 to f/4. Photographers have a rule for blades. An even number gives the same number of
+        spikes, because the spikes from opposite blades line up, so six blades should make a
+        six-pointed star. Reviewers who shot the iPhone 18 Pro at f/4 report exactly that.
+      </p>
+      <p>
+        My photo was taken at f/1.8, though, and it has 12. The answer was in iFixit’s teardown photos.
+        The edge of each blade has a bend partway along, so it presents two straight segments instead of
+        one. When the aperture is mostly open, both segments border the opening, which makes a 12-sided
+        hole with six edge directions and 12 spikes. When the aperture closes further, only one segment
+        of each blade still borders the opening, which leaves a hexagon and six spikes.
+      </p>
+
+      <figure class="article-figure">
+        <div class="article-blade">
+          <img data-photo="iphone-aperture-blade.jpg" data-slot="iFixit’s photo of a single aperture blade (CC BY-NC-SA 3.0)" alt="iFixit’s microscope photo of one of the iPhone 18 Pro’s aperture blades" />
+          <div data-figure="blade"></div>
+        </div>
+        <figcaption>
+          One of the six blades, in iFixit’s photo (left) and traced from it (right), with its two
+          straight segments marked. Credit: iFixit,
+          <a href="https://www.ifixit.com/News/119329/inside-the-tiny-unfixable-eye-iphone-18-pro-and-pro-max-teardown">Inside
+          the Tiny Unfixable Eye</a>,
+          <a href="https://creativecommons.org/licenses/by-nc-sa/3.0/">CC BY-NC-SA 3.0</a>.
+        </figcaption>
+      </figure>
+
+      <p>
+        The strut rule also explains why the rays in my photo look soft and wide: the longer the edge,
+        the thinner the streak. The straight segments exposed at f/1.8 are short, so they spread their
+        light over a wider angle.
+      </p>
+
+      <figure class="article-figure">
+        <div data-figure="iris"></div>
+        <figcaption>
+          The iPhone 18 Pro’s iris, traced from iFixit’s teardown. Pick one of the Camera app’s
+          apertures, or drag the iris. More on the <a href="#camera" data-goto-tab="camera">Camera</a>
+          tab.
+        </figcaption>
+      </figure>
+
+      <h2>Try the simulations</h2>
+      <p>
+        All of the simulations in this article are in one place in the tabs at the top of this page,
+        with a tab for each, so you can try other strut layouts and mirror shapes yourself. Roman
+        starts its first year of science observations in January, and I’m looking forward to seeing
+        what scientists find in the data. If you’ve seen other cameras or telescopes with unusual spike
+        patterns, I’d like to hear about them.
+      </p>
+
+      <h2>References</h2>
+      <ul class="article-refs">
+        <li>
+          <a href="https://en.wikipedia.org/wiki/Diffraction_spike">Diffraction spike</a>,
+          <a href="https://en.wikipedia.org/wiki/Diffraction">Diffraction</a>, and
+          <a href="https://en.wikipedia.org/wiki/Babinet%27s_principle">Babinet’s principle</a> on
+          Wikipedia
+        </li>
+        <li>
+          Richard Feynman, <cite>QED: The Strange Theory of Light and Matter</cite>
+          <mark class="article-todo">[confirm which Feynman source]</mark>
+        </li>
+        <li><a href="https://www.nasa.gov/romanfirstimages">Roman’s first images</a>, NASA</li>
+        <li>
+          <a href="https://science.nasa.gov/missions/roman-space-telescope/nasas-roman-sees-stellar-melting-pot-in-carina-nebula-complex/">NASA’s
+          Roman Sees Stellar Melting Pot in Carina Nebula Complex</a>, NASA
+        </li>
+        <li>
+          <a href="https://www.nasa.gov/missions/roman-space-telescope/telescope-for-nasas-roman-mission-complete-delivered-to-goddard">Telescope
+          for NASA’s Roman Mission Complete, Delivered to Goddard</a>, NASA, source of the support tube
+          photos
+        </li>
+        <li>
+          <a href="https://arxiv.org/abs/2309.16012">End-to-end numerical modeling of the Roman Space
+          Telescope coronagraph</a>, which describes the six support tubes
+        </li>
+        <li><a href="https://science.nasa.gov/asset/webb/webbs-diffraction-spikes">Webb’s Diffraction Spikes</a>, NASA</li>
+        <li>
+          <a href="https://www.ifixit.com/News/119329/inside-the-tiny-unfixable-eye-iphone-18-pro-and-pro-max-teardown">Inside
+          the Tiny Unfixable Eye: iPhone 18 Pro and Pro Max Teardown</a>, iFixit, licensed
+          <a href="https://creativecommons.org/licenses/by-nc-sa/3.0/">CC BY-NC-SA 3.0</a>
+        </li>
+      </ul>
+      <p class="article-colophon">I used Claude, Anthropic’s AI assistant, to help build the visualizations and fact-check the article.</p>
+    </article>
+    </div>
+
+    <div class="tab-panel" id="panel-telescope" role="tabpanel" aria-labelledby="tab-telescope" hidden>
     <section class="intro">
       <h1>Where do diffraction spikes come from?</h1>
       <p>
@@ -335,13 +590,13 @@
         This is where diffraction spikes come from. The tank is a slice through the light, so an
         obstruction here is a telescope strut seen end-on: a round rod is a circle, a flat vane a
         thin rectangle. Its edges spread light sideways, at right angles to its length, and that
-        spread light is the strut’s spike on the <a href="#" data-goto-tab="telescope">Telescopes</a>
+        spread light is the strut’s spike on the <a href="#telescope" data-goto-tab="telescope">Telescopes</a>
         tab. The edges of a camera’s iris blades do the same on the
         <a href="#camera" data-goto-tab="camera">Camera</a> tab.
       </p>
     </section>
 
-    <section class="card wave-controls" aria-labelledby="wave-controls-title">
+    <section class="card wave-controls" id="wave-controls" aria-labelledby="wave-controls-title">
       <h2 id="wave-controls-title" class="vh">Obstructions, wavelength and playback</h2>
       <div class="control-group">
         <div class="group-head">
@@ -418,7 +673,7 @@
       </div>
     </section>
 
-    <section class="wave-views" aria-label="Ripple tank and screen">
+    <section class="wave-views" id="wave-views" aria-label="Ripple tank and screen">
       <div class="wave-row" id="wave-row">
         <div class="wave-stage" id="wave-stage">
           <div class="wave-field-box" id="wave-field-box">
@@ -489,7 +744,7 @@
         Below, one strut is followed from the star to the image, one step at a time. The light
         travels from left to right: <span class="swatch-text gold">gold</span> is the starlight,
         <span class="swatch-text pink">pink</span> is the light the strut spreads. On the
-        <a href="#" data-goto-tab="telescope">Telescopes</a> tab the same thing happens inside a
+        <a href="#telescope" data-goto-tab="telescope">Telescopes</a> tab the same thing happens inside a
         real telescope, with every strut at once, and the
         <a href="#diffraction" data-goto-tab="diffraction">Diffraction</a> tab shows a slice
         through it, wavefront by wavefront.
@@ -588,7 +843,7 @@
       </p>
       <p>
         The tubes in NASA’s model point the same way as the Roman struts on the
-        <a href="#" data-goto-tab="telescope">Telescopes</a> tab, which come from JPL’s ray-trace of the
+        <a href="#telescope" data-goto-tab="telescope">Telescopes</a> tab, which come from JPL’s ray-trace of the
         telescope’s entrance pupil. The table below compares them.
       </p>
     </section>

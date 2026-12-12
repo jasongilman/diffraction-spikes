@@ -1,0 +1,60 @@
+/**
+ * A drawing of a telescope's opening as the star sees it (x right, y up): the
+ * mirror's outline, the secondary mirror's shadow and the struts, one of them
+ * highlighted. Not interactive; the Telescopes tab has the editor.
+ */
+import type { TelescopeConfig } from '../config/types';
+import { apertureOutlines } from '../physics/aperture';
+import { rimPoint } from '../app/strutEditor';
+import { svgEl } from './dom';
+
+/** Struts thinner than this (units of R) are drawn this wide, so they stay visible. */
+const MIN_DRAWN = 0.018;
+
+export class PupilDrawing {
+  readonly element: SVGSVGElement;
+  private readonly mirror: SVGGElement;
+  private readonly vanes: SVGGElement;
+  private readonly hub: SVGCircleElement;
+
+  constructor(label: string) {
+    this.element = svgEl('svg', { viewBox: '-1.12 -1.12 2.24 2.24', class: 'af-pupil', role: 'img', 'aria-label': label });
+    const g = svgEl('g', { transform: 'scale(1,-1)' });
+    g.append(svgEl('rect', { x: -1.12, y: -1.12, width: 2.24, height: 2.24, class: 'af-pupil-bg' }));
+    this.mirror = svgEl('g', { class: 'af-pupil-mirror' });
+    this.hub = svgEl('circle', { cx: 0, cy: 0, r: 0, class: 'af-pupil-hub' });
+    this.vanes = svgEl('g', {});
+    g.append(this.mirror, this.vanes, this.hub);
+    this.element.append(g);
+  }
+
+  set label(text: string) {
+    this.element.setAttribute('aria-label', text);
+  }
+
+  /** Draw `config`; strut `highlight` (if any) in the highlight colour. */
+  render(config: TelescopeConfig, highlight = -1): void {
+    const outlines = apertureOutlines(config.aperture);
+    this.mirror.replaceChildren(
+      ...(outlines.length === 0
+        ? [svgEl('circle', { cx: 0, cy: 0, r: 1 })]
+        : outlines.map((poly) => svgEl('polygon', { points: poly.map(([x, y]) => `${x},${y}`).join(' ') }))),
+    );
+    this.hub.setAttribute('r', String(config.obstruction));
+    this.vanes.replaceChildren(
+      ...config.struts.map((s, i) => {
+        const t = (s.angle * Math.PI) / 180;
+        const foot = { x: -s.offset * Math.sin(t), y: s.offset * Math.cos(t) };
+        const rim = rimPoint(s);
+        return svgEl('line', {
+          x1: foot.x,
+          y1: foot.y,
+          x2: rim.x,
+          y2: rim.y,
+          'stroke-width': Math.max(s.width, MIN_DRAWN),
+          class: i === highlight ? 'af-vane af-vane-new' : 'af-vane',
+        });
+      }),
+    );
+  }
+}
