@@ -43,7 +43,7 @@ The selected strut is pink everywhere: in the aperture diagram, as ticks at the 
 sensor image marking its spike, and as diffracted light in the 3D view.
 
 The page makes no requests to other sites and loads no remote assets; three.js, the PSF worker,
-NASA's Roman model and its Draco decoder are bundled in (the Roman tab fetches the model, 1 MB,
+NASA's Roman model and its Draco decoder are bundled in (the Roman tab fetches the model, 1.3 MB,
 from the page's own files the first time it opens).
 
 ### Camera
@@ -193,14 +193,14 @@ the light's path stays straight. The spec is in [docs/STRUT_TAB_SPEC.md](docs/ST
 
 The fifth tab shows NASA's 3D model of the Nancy Grace Roman Space Telescope
 ([NASA 3D Resources](https://science.nasa.gov/3d-resources/nancy-grace-roman-space-telescope-a/),
-"Nancy Grace Roman Space Telescope (A)"). Tick boxes show or hide its parts (sunshade, solar
+"Nancy Grace Roman Space Telescope (A)"). Tick boxes show or hide its parts (outer barrel, solar
 panels, instruments and spacecraft, frame, baffles, primary mirror, secondary mirror, struts);
 **Optics only** keeps the baffles, mirrors and struts. **Overview**, **From the star** and **From
 the side** turn the view, which has no perspective, so from the star it shows the struts' shadow on
 the incoming light. A switch draws the Telescopes tab's Roman struts over the model in pink, and a
 table compares them with the model's tubes. The model's six struts point within 1.1° of the
 preset's and miss the axis by 0.18 R on the same sides, like the preset. The model is more regular,
-though: its pairs are exactly 120° apart, each splayed 95.1°. Its tubes are 0.043 R wide, against
+though: its pairs are exactly 120° apart, each splayed 95.1°. Its tubes are 0.044 R wide, against
 0.064 R. A button opens the Roman preset on the Telescopes tab.
 
 NASA's file is one mesh with a primitive per material, and its materials cut across parts, so
@@ -442,6 +442,7 @@ The built page includes it, so it may not be used commercially; the camera tab's
 iFixit.
 
 The Roman Space Telescope model (`models/roman-nasa.glb`, and `src/assets/roman.gltf.json` made from
-it) is NASA's, from [NASA 3D Resources](https://github.com/nasa/NASA-3D-Resources), used under
+it) is NASA's, from [NASA 3D Resources](https://science.nasa.gov/3d-resources/nancy-grace-roman-space-telescope-a/)
+(also on [GitHub](https://github.com/nasa/NASA-3D-Resources)), used under
 NASA's [media usage guidelines](https://www.nasa.gov/nasa-brand-center/images-and-media/). The
 Roman tab's footer credits NASA and notes that its use doesn't imply NASA's endorsement.

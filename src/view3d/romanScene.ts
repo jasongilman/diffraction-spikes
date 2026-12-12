@@ -35,6 +35,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import type { Strut, ThemeMode } from '../config/types';
+import { ROMAN_MODEL } from '../data/romanModel';
 import modelUrl from '../assets/roman.gltf.json?url';
 
 /** The model's parts, as scripts/roman-model.mjs names them, outside in. */
@@ -78,7 +79,8 @@ export class RomanScene {
   private disposed = false;
   private hidden = new Set<RomanPart>();
   private overlayShown = false;
-  private primaryRadius = 1;
+  /** The primary mirror's radius as the model draws it (model units), as measured by scripts/roman-model.mjs. */
+  private readonly primaryRadius = ROMAN_MODEL.primaryRadius;
   private presetStruts: Strut[] = [];
   private obstruction = 0;
 
@@ -140,7 +142,7 @@ export class RomanScene {
     const loader = new GLTFLoader().setDRACOLoader(draco);
     try {
       const gltf = await loader.loadAsync(modelUrl, (e) => this.options.onProgress?.(e.loaded, e.lengthComputable ? e.total : 0));
-      if (this.disposed) return;
+      if (this.disposed) throw new Error('disposed while loading');
       const root = gltf.scene.getObjectByName('roman') ?? gltf.scene;
       for (const id of ROMAN_PARTS) {
         const part = root.getObjectByName(id);
@@ -151,8 +153,6 @@ export class RomanScene {
       const box = new Box3().setFromObject(gltf.scene);
       box.getCenter(this.center);
       this.radius = box.getSize(new Vector3()).length() / 2;
-      const primary = this.parts.get('primary');
-      if (primary) this.primaryRadius = new Box3().setFromObject(primary).getSize(new Vector3()).y / 2;
       this.buildOverlay();
       this.applyVisibility();
       this.loaded = true;

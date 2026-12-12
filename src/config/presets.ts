@@ -9,7 +9,7 @@ const radial = (angles: number[], width: number): Strut[] =>
  * coronagraph pupil masks page) and checked against STPSF's WFI pupil for
  * detector WFI01: strut directions agree within about 1°. NASA's 3D model of
  * Roman (the Roman model tab; src/data/romanModel.ts) agrees too: directions
- * within 1.1°, offsets 0.175–0.179 R on the same sides (tests/romanCompare.test.ts).
+ * within 1.1°, offsets 0.179–0.184 R on the same sides (tests/romanCompare.test.ts).
  *
  * Three bipod pairs, each a V in projection with its point behind the
  * secondary. Spikes depend only on the tubes' directions, so those are set

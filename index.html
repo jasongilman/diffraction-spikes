@@ -582,21 +582,22 @@
       <p>
         This is NASA’s 3D model of the Nancy Grace Roman Space Telescope. Its secondary mirror hangs
         in front of the main mirror on six thin tubes, in three V-shaped pairs. Those tubes are the
-        struts that give Roman’s stars their 12 spikes. The sunshade, solar panels and spacecraft
-        hide them, so take those away and look down the telescope as the star does.
+        struts that give Roman’s stars their 12 spikes. From the side, the outer barrel, solar panels
+        and spacecraft hide them. Take those away to see how they hold the mirror, or look down the
+        telescope as the star does.
       </p>
       <p>
         The tubes in NASA’s model point the same way as the Roman struts on the
-        <a href="#" data-goto-tab="telescope">Telescopes</a> tab, which come from JPL’s engineering
-        drawing of the mirror as the light sees it. The table below compares them.
+        <a href="#" data-goto-tab="telescope">Telescopes</a> tab, which come from JPL’s ray-trace of the
+        telescope’s entrance pupil. The table below compares them.
       </p>
     </section>
 
     <section class="roman-views" aria-label="NASA’s model of Roman, in 3D">
       <figure class="view roman-3d">
-        <div class="scene-box roman-scene-box" id="roman-scene-box" role="img"
-          aria-label="NASA’s 3D model of the Roman Space Telescope: a barrel-shaped sunshade in front, solar panels on top, and behind them the telescope, whose secondary mirror is held in front of the primary mirror by six tubes in three V-shaped pairs.">
-          <div class="scene-host" id="roman-scene-host"></div>
+        <div class="scene-box roman-scene-box" id="roman-scene-box">
+          <div class="scene-host" id="roman-scene-host" role="img"
+            aria-label="NASA’s 3D model of the Roman Space Telescope: an outer barrel with solar panels on top and the spacecraft behind. Inside the barrel, the secondary mirror is held in front of the primary mirror by six tubes in three V-shaped pairs."></div>
           <p class="roman-status" id="roman-status" role="status"></p>
           <div class="scene-label roman-scene-label" aria-hidden="true">NASA 3D model · no perspective</div>
         </div>
@@ -616,7 +617,7 @@
       <div class="card roman-parts">
         <fieldset>
           <legend>Parts</legend>
-          <label><input type="checkbox" data-roman-part="sunshade" checked /> Sunshade</label>
+          <label><input type="checkbox" data-roman-part="sunshade" checked /> Outer barrel (sunshade)</label>
           <label><input type="checkbox" data-roman-part="solar" checked /> Solar panels</label>
           <label><input type="checkbox" data-roman-part="spacecraft" checked /> Instruments and spacecraft</label>
           <label><input type="checkbox" data-roman-part="frame" checked /> Frame</label>
@@ -659,13 +660,15 @@
       </div>
       <p>
         Directions are counter-clockwise from the right, as the star sees the telescope. The offset is
-        how far each strut’s line misses the centre, in units of the mirror’s radius R. None of the
-        struts points at the centre, which is why there are 12 spikes, not 6.
+        how far each strut’s line misses the centre, in units of the mirror’s radius R. No two struts
+        are parallel, so each makes its own pair of spikes: 12 in all. The offsets are what allow
+        that: the two tubes of a pair meet at the secondary, so if both pointed at the centre they
+        would lie along the same line, and Roman would have 6 spikes.
       </p>
       <p>
         The model is a little more regular than JPL’s drawing. Its three pairs are exactly 120° apart,
         and in each pair the struts are 95.1° apart. In the drawing the top pair is 93.4° apart and
-        the other two 96.1°. The model’s tubes are also thinner: 0.043 R, against 0.064 R. That
+        the other two 96.1°. The model’s tubes are also thinner: 0.044 R, against 0.064 R. That
         changes how bright the spikes are, but not where they point.
       </p>
       <button type="button" class="btn btn-primary" id="roman-use-preset">Try the Roman struts on the Telescopes tab</button>

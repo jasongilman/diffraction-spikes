@@ -40,8 +40,15 @@ const PARTS = ['sunshade', 'solar', 'spacecraft', 'frame', 'baffles', 'primary',
 
 /** Corners closer than this (model units, ~0.1 mm at the model's scale) are one corner. */
 const WELD = 1e-3;
-/** Pieces behind this x (the back of the primary mirror) belong to the instrument carrier and spacecraft. */
-const MIRROR_BACK_X = 20;
+/**
+ * Pieces wholly behind this x (the back of the primary mirror) belong to the
+ * instrument carrier and spacecraft; truss tubes that start in front of it are
+ * the frame's.
+ */
+const MIRROR_BACK_X = 19.5;
+/** The flat plates hanging under the front of the barrel (below this y, forward of FRONT_X) go with it. */
+const UNDER_BARREL_Y = -40;
+const FRONT_X = -25;
 /** The secondary mirror's assembly sits forward of this x, within SECONDARY_R of the axis. */
 const SECONDARY_X = -60;
 const SECONDARY_R = 14;
@@ -166,7 +173,8 @@ function classify(material, p) {
   const nearSecondary = p.mean[0] < SECONDARY_X && p.rMax < SECONDARY_R;
   if (material === 'Afta-lens') return nearSecondary ? 'secondary' : 'primary';
   if (nearSecondary) return 'secondary';
-  return p.mean[0] > MIRROR_BACK_X ? 'spacecraft' : 'frame';
+  if (material === 'Afta-grey3-sm' && p.mean[0] < FRONT_X && p.max[1] < UNDER_BARREL_Y) return 'sunshade';
+  return p.min[0] >= MIRROR_BACK_X ? 'spacecraft' : 'frame';
 }
 
 // ------------------------------------------------------------------ regroup
@@ -258,8 +266,11 @@ mkdirSync(dirname(OUT_GLTF), { recursive: true });
 // ------------------------------------------------------------------ measure
 
 const round = (v, d) => Number(v.toFixed(d));
+// The mirror is the largest primary piece: a disc of radius 36.44 centred on the
+// axis, with a crescent added at the top (to y = 37.43). Its half-width across
+// (along z) is the circle's radius.
 const primaryDisc = partPieces.get('primary').reduce((a, b) => (b.rMax > a.rMax ? b : a));
-const R = primaryDisc.rMax;
+const R = (primaryDisc.max[2] - primaryDisc.min[2]) / 2;
 const secondary = partPieces.get('secondary').filter((p) => p.material === 'Afta-black-sm');
 const secondaryR = Math.max(...secondary.map((p) => p.rMax));
 const struts = partPieces

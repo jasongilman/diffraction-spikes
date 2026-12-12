@@ -4,7 +4,7 @@
  * the star and the side, and the struts as the model draws them compared with
  * the Telescopes tab's Roman preset.
  *
- * The 3D view (and the 1 MB model) loads the first time the tab is shown. The
+ * The 3D view (and the 1.3 MB model) loads the first time the tab is shown. The
  * page (main.ts) tells the tab when it is shown and when the theme changes.
  */
 import type { ThemeMode } from '../config/types';
@@ -19,8 +19,8 @@ const OPTICS: RomanPart[] = ['baffles', 'primary', 'secondary', 'struts'];
 
 const CAMERA_NOTES: Record<RomanCamera, string> = {
   overview: 'The whole observatory. The sunshade is the barrel at the front; the light enters its open end.',
-  star: 'As the star sees it, looking straight down the telescope. Hide the sunshade and solar panels to see the struts against the mirror: this is the shadow they cast on the incoming light.',
-  side: 'From the side, with the sky to the left. The struts lean back from the secondary mirror to the frame.',
+  star: 'As the star sees it, looking straight down the telescope: the six struts cross the mirror. This is the shadow they cast on the incoming light.',
+  side: 'From the side, with the sky to the left. Hide the outer barrel to see the struts lean back from the secondary mirror to the rim of the primary.',
 };
 
 function $<T extends HTMLElement = HTMLElement>(id: string): T {
@@ -142,7 +142,10 @@ export class RomanTab {
       this.box.classList.add('loaded');
     } catch (err) {
       console.warn('diffraction-spikes: Roman model failed to load', err);
-      this.unsupported('NASA’s model could not be loaded here. The comparison below still works.');
+      // A lost WebGL context has already said so (load() then rejects): keep that message.
+      if (!this.box.classList.contains('unsupported')) {
+        this.unsupported('NASA’s model could not be loaded here. The comparison below still works.');
+      }
     } finally {
       this.loading = false;
     }
