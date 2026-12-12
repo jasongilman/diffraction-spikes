@@ -22,6 +22,9 @@
 // Then the One strut tab: the URL hash, the 3D scene moving, the walkthrough, turning the strut (slider
 // and drag) without a recompute, the width slider recomputing, the camera buttons, the turn and tilt
 // sliders, Only the light the strut spreads, and loading #strut.
+// Then the Roman model tab: the URL hash, NASA's model loading, hiding parts, Optics only and Show
+// all, the view from the star and the overlay of the preset's struts, the comparison table, the
+// button that opens the Roman preset on the Telescopes tab, and loading #roman.
 // Saves a screenshot to --out (default: $TMPDIR/diffraction-spikes-smoke).
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -436,13 +439,54 @@ try {
   await page4.goto('http://localhost:4179/#strut');
   check((await page4.isVisible('#panel-strut')) && (await page4.isVisible('#strut-scene-box')), 'loading #strut opens the one-strut tab');
   await page4.close();
+
+  // ---- Roman model tab
+  await page.focus('#tab-strut');
+  await page.keyboard.press('ArrowRight');
+  check((await page.locator('#tab-roman').getAttribute('aria-selected')) === 'true' && (await page.isVisible('#panel-roman')), 'ArrowRight from the one-strut tab opens the Roman tab');
+  check(/#roman$/.test(page.url()) && !(await page.isVisible('#views')), 'the Roman tab sets the URL hash and shows its own views');
+  await page.waitForSelector('#roman-scene-box.loaded, #roman-scene-box.unsupported', { timeout: 60000 });
+  check((await page.getAttribute('#roman-scene-box', 'class')).includes('loaded') && !(await page.isVisible('#roman-status')), "NASA's model loads (Draco decoder and all)");
+  check((await page.locator('#roman-compare-body tr').count()) === 6 && /within 1\.\d°/.test(await page.textContent('#roman-compare-summary')), 'the table compares six struts, all within about 1°');
+  const romanBox = page.locator('#roman-scene-box');
+  await romanBox.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(300);
+  const romanAll = await romanBox.screenshot();
+  await page.click('[data-roman-part=sunshade]');
+  await page.waitForTimeout(200);
+  const romanNoShade = await romanBox.screenshot();
+  check(!(await page.isChecked('[data-roman-part=sunshade]')) && !romanAll.equals(romanNoShade), 'unticking the sunshade hides it');
+  await page.click('#roman-optics-only');
+  const ticked = () => page.$$eval('[data-roman-part]', (els) => els.filter((e) => e.checked).map((e) => e.dataset.romanPart).join(','));
+  check((await ticked()) === 'baffles,primary,secondary,struts', 'Optics only keeps the baffles, mirrors and struts');
+  await page.click('[data-roman-camera=star]');
+  await page.waitForTimeout(1200);
+  check((await page.getAttribute('[data-roman-camera=star]', 'aria-pressed')) === 'true' && /star sees it/.test(await page.textContent('#roman-camera-note')), 'From the star turns the view');
+  const romanStar = await romanBox.screenshot();
+  await page.click('#roman-overlay');
+  await page.waitForTimeout(200);
+  check(!romanStar.equals(await romanBox.screenshot()), "the overlay draws the preset's struts over the model");
+  await page.screenshot({ path: join(outDir, 'roman.png'), fullPage: true });
+  await page.click('#roman-show-all');
+  check((await ticked()).split(',').length === 8, 'Show all ticks every part');
+  await page.click('#roman-use-preset');
+  await page.waitForTimeout(300);
+  check(
+    (await page.locator('#tab-telescope').getAttribute('aria-selected')) === 'true' && (await page.getAttribute('[data-preset=roman]', 'aria-pressed')) === 'true' && (await count()) === '12',
+    'the button opens the Roman preset on the Telescopes tab (12 spikes)',
+  );
+  const page5 = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  page5.on('pageerror', (e) => errors.push(e.message));
+  await page5.goto('http://localhost:4179/#roman');
+  check((await page5.isVisible('#panel-roman')) && (await page5.isVisible('#roman-scene-box')), 'loading #roman opens the Roman tab');
+  await page5.close();
   check(errors.length === 0, `no console or page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`);
 } finally {
   await browser.close();
   await new Promise((r) => server.httpServer.close(r));
 }
 
-console.log(`screenshots: ${['page', 'camera', 'lens', 'diffraction', 'strut'].map((n) => join(outDir, `${n}.png`)).join(', ')}`);
+console.log(`screenshots: ${['page', 'camera', 'lens', 'diffraction', 'strut', 'roman'].map((n) => join(outDir, `${n}.png`)).join(', ')}`);
 if (failures.length) {
   console.error(`${failures.length} check(s) failed`);
   process.exit(1);

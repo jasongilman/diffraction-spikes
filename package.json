@@ -15,7 +15,10 @@
     "check": "npm run typecheck && npm test && npm run build"
   },
   "devDependencies": {
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
     "@types/three": "^0.187.0",
+    "draco3dgltf": "^1.5.9",
     "three": "^0.187.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.2",

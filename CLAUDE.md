@@ -19,8 +19,9 @@ If the artifact is gone or can't be republished, publish a new one the same way 
 update this file.
 
 The page must keep its `<meta name="claude:search">` tag in `index.html` (the artifact host
-expects it), and must keep working in a sandboxed frame: no network requests, and URL changes
-wrapped in try/catch (as `setTab` does).
+expects it), and must keep working in a sandboxed frame: no requests to other hosts (fetching the page's own
+bundled files, such as the Roman tab's model, is fine), and URL changes wrapped in try/catch (as
+`setTab` does).
 
 ## Checks
 
