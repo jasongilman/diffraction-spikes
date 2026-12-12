@@ -450,7 +450,7 @@ export type RomanCamera = 'overview' | 'star' | 'side';
 export class RomanScene {
   constructor(host: HTMLElement, options: { theme: ThemeMode; reducedMotion?: boolean; onProgress?: (loaded: number, total: number) => void });
   get supported(): boolean;
-  load(): Promise<void>;                        // src/assets/roman.glb via GLTFLoader + DRACOLoader (decoder bundled by Vite)
+  load(): Promise<void>;                        // src/assets/roman.gltf.json via GLTFLoader + DRACOLoader (decoder bundled by Vite)
   setPartShown(part: RomanPart, shown: boolean): void;
   setPreset(struts: Strut[], obstruction: number): void; // the overlay's struts, units of R
   setOverlayShown(shown: boolean): void;

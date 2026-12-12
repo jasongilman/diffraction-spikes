@@ -205,7 +205,7 @@ though: its pairs are exactly 120° apart, each splayed 95.1°. Its tubes are 0.
 
 NASA's file is one mesh with a primitive per material, and its materials cut across parts, so
 `scripts/roman-model.mjs` regroups it. It reads NASA's file, unchanged, from `models/roman-nasa.glb`,
-and writes `src/assets/roman.glb`, the same triangles with one node per part (each piece, a set of
+and writes `src/assets/roman.gltf.json`, the same triangles with one node per part (each piece, a set of
 triangles that share corners, goes by where it sits) and Draco-compressed, and
 `src/data/romanModel.ts`, the struts measured from the model's tubes in the entrance pupil. Run it
 with `node scripts/roman-model.mjs` (add `--report` to list the pieces in each part) after
@@ -441,7 +441,7 @@ so that file is shared under CC BY-NC-SA 3.0 (changes: outline traced, simplifie
 The built page includes it, so it may not be used commercially; the camera tab's footer credits
 iFixit.
 
-The Roman Space Telescope model (`models/roman-nasa.glb`, and `src/assets/roman.glb` made from
+The Roman Space Telescope model (`models/roman-nasa.glb`, and `src/assets/roman.gltf.json` made from
 it) is NASA's, from [NASA 3D Resources](https://github.com/nasa/NASA-3D-Resources), used under
 NASA's [media usage guidelines](https://www.nasa.gov/nasa-brand-center/images-and-media/). The
 Roman tab's footer credits NASA and notes that its use doesn't imply NASA's endorsement.

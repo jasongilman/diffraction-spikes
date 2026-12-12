@@ -6,12 +6,14 @@
  * Reads models/roman-nasa.glb (NASA 3D Resources, "Nancy Grace Roman Space
  * Telescope (A)", unchanged) and writes:
  *
- * *  - src/assets/roman.glb: the same triangles, regrouped into named parts
+ *  - src/assets/roman.gltf.json: the same triangles, regrouped into named parts
  *    (one node per part) so the page can hide each. NASA's file is one mesh
  *    with a primitive per material, and its materials cut across parts (one
  *    grey covers the truss, the spacecraft and the antenna), so every piece
  *    (a set of triangles joined by shared corners) is assigned by where it
- *    sits. Draco-compressed like the original.
+ *    sits. Draco-compressed like the original, and written as glTF JSON with
+ *    its binary data embedded (a data: URI), because the preview's artifact
+ *    host serves .json but not .glb.
  *  - src/data/romanModel.ts: the struts as the model draws them, measured in
  *    the entrance pupil (seen from the star), for the tab's comparison with
  *    the Telescopes tab's Roman preset.
@@ -30,7 +32,7 @@ import draco3d from 'draco3dgltf';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SOURCE = resolve(ROOT, 'models/roman-nasa.glb');
-const OUT_GLB = resolve(ROOT, 'src/assets/roman.glb');
+const OUT_GLTF = resolve(ROOT, 'src/assets/roman.gltf.json');
 const OUT_TS = resolve(ROOT, 'src/data/romanModel.ts');
 
 /** Parts, in the order the page lists them (outside in). */
@@ -243,8 +245,15 @@ doc
   .createExtension(KHRDracoMeshCompression)
   .setRequired(true)
   .setEncoderOptions({ method: KHRDracoMeshCompression.EncoderMethod.EDGEBREAKER, encodeSpeed: 5, decodeSpeed: 5 });
-mkdirSync(dirname(OUT_GLB), { recursive: true });
-writeFileSync(OUT_GLB, await io.writeBinary(doc));
+mkdirSync(dirname(OUT_GLTF), { recursive: true });
+{
+  // One buffer, embedded, so the model is a single JSON file.
+  const { json, resources } = await io.writeJSON(doc, { basename: 'roman' });
+  if (json.buffers?.length !== 1) throw new Error(`expected one buffer, found ${json.buffers?.length}`);
+  const data = resources[json.buffers[0].uri];
+  json.buffers[0].uri = `data:application/octet-stream;base64,${Buffer.from(data).toString('base64')}`;
+  writeFileSync(OUT_GLTF, JSON.stringify(json));
+}
 
 // ------------------------------------------------------------------ measure
 
@@ -288,14 +297,14 @@ export const ROMAN_MODEL = {
   struts: [
 ${struts.map((s) => `    { angle: ${s.angle}, offset: ${s.offset}, width: ${s.width}, tilt: ${s.tilt} },`).join('\n')}
   ],
-  /** Triangles in each part of src/assets/roman.glb. */
+  /** Triangles in each part of src/assets/roman.gltf.json. */
   triangles: { ${PARTS.map((id) => `${id}: ${counts.get(id)}`).join(', ')} },
 } as const;
 `;
 mkdirSync(dirname(OUT_TS), { recursive: true });
 writeFileSync(OUT_TS, ts);
 
-console.log(`wrote ${OUT_GLB}`);
+console.log(`wrote ${OUT_GLTF}`);
 console.log(`wrote ${OUT_TS}`);
 for (const id of PARTS) console.log(`  ${id.padEnd(11)} ${String(counts.get(id)).padStart(7)} triangles`);
 console.log('struts', struts);

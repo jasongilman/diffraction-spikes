@@ -18,6 +18,6 @@ export const ROMAN_MODEL = {
     { angle: 257.6, offset: -0.178, width: 0.043, tilt: 25.4 },
     { angle: 282.47, offset: 0.177, width: 0.043, tilt: 25.4 },
   ],
-  /** Triangles in each part of src/assets/roman.glb. */
+  /** Triangles in each part of src/assets/roman.gltf.json. */
   triangles: { sunshade: 11214, solar: 77870, spacecraft: 174251, frame: 13500, baffles: 7926, primary: 1966, secondary: 13995, struts: 864 },
 } as const;

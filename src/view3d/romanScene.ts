@@ -35,7 +35,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import type { Strut, ThemeMode } from '../config/types';
-import modelUrl from '../assets/roman.glb?url';
+import modelUrl from '../assets/roman.gltf.json?url';
 
 /** The model's parts, as scripts/roman-model.mjs names them, outside in. */
 export const ROMAN_PARTS = ['sunshade', 'solar', 'spacecraft', 'frame', 'baffles', 'primary', 'secondary', 'struts'] as const;
