@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Diffraction spikes: why stars look like stars</title>
-  <meta name="claude:search" content="An interactive explainer of diffraction spikes in four tabs. Telescopes: drag struts around a mirror and watch a star's spikes build up photon by photon. Camera: close a phone or lens iris and see its star change. Diffraction: a ripple tank where waves pass slits, edges and circles, with a screen graph of the light. One strut: a 3D walkthrough of how a single strut spreads starlight into a fan that becomes a spike." />
+  <meta name="claude:search" content="An interactive explainer of diffraction spikes in five tabs. Telescopes: drag struts around a mirror and watch a star's spikes build up photon by photon. Camera: close a phone or lens iris and see its star change. Diffraction: a ripple tank where waves pass slits, edges and circles, with a screen graph of the light. One strut: a 3D walkthrough of how a single strut spreads starlight into a fan that becomes a spike. Roman model: NASA's 3D model of the Roman Space Telescope, with parts to hide and its struts compared with the Telescopes tab." />
   <meta name="description" content="An interactive explainer of how a telescope's spider vanes and mirror shape, and a camera's iris, produce diffraction spikes, with a ripple tank showing how waves diffract around obstructions." />
   <link rel="stylesheet" href="/src/app/styles.css" />
   <script>
@@ -34,6 +34,7 @@
       <button type="button" class="tab" role="tab" id="tab-camera" aria-controls="panel-camera" aria-selected="false" tabindex="-1">Camera</button>
       <button type="button" class="tab" role="tab" id="tab-diffraction" aria-controls="panel-diffraction" aria-selected="false" tabindex="-1">Diffraction</button>
       <button type="button" class="tab" role="tab" id="tab-strut" aria-controls="panel-strut" aria-selected="false" tabindex="-1">One strut</button>
+      <button type="button" class="tab" role="tab" id="tab-roman" aria-controls="panel-roman" aria-selected="false" tabindex="-1">Roman model</button>
     </div>
 
     <div class="tab-panel" id="panel-telescope" role="tabpanel" aria-labelledby="tab-telescope">
@@ -575,6 +576,102 @@
     </section>
     </div>
 
+    <div class="tab-panel" id="panel-roman" role="tabpanel" aria-labelledby="tab-roman" hidden>
+    <section class="intro">
+      <h1>Inside the Roman Space Telescope</h1>
+      <p>
+        This is NASA’s 3D model of the Nancy Grace Roman Space Telescope. Its secondary mirror hangs
+        in front of the main mirror on six thin tubes, in three V-shaped pairs. Those tubes are the
+        struts that give Roman’s stars their 12 spikes. The sunshade, solar panels and spacecraft
+        hide them, so take those away and look down the telescope as the star does.
+      </p>
+      <p>
+        The tubes in NASA’s model point the same way as the Roman struts on the
+        <a href="#" data-goto-tab="telescope">Telescopes</a> tab, which come from JPL’s engineering
+        drawing of the mirror as the light sees it. The table below compares them.
+      </p>
+    </section>
+
+    <section class="roman-views" aria-label="NASA’s model of Roman, in 3D">
+      <figure class="view roman-3d">
+        <div class="scene-box roman-scene-box" id="roman-scene-box" role="img"
+          aria-label="NASA’s 3D model of the Roman Space Telescope: a barrel-shaped sunshade in front, solar panels on top, and behind them the telescope, whose secondary mirror is held in front of the primary mirror by six tubes in three V-shaped pairs.">
+          <div class="scene-host" id="roman-scene-host"></div>
+          <p class="roman-status" id="roman-status" role="status"></p>
+          <div class="scene-label roman-scene-label" aria-hidden="true">NASA 3D model · no perspective</div>
+        </div>
+        <figcaption>
+          <span id="roman-camera-note" class="camera-explain" aria-live="polite"></span>
+        </figcaption>
+        <div class="toolbar">
+          <span class="label">View</span>
+          <div class="btn-group" role="group" aria-label="3D camera">
+            <button type="button" class="btn" data-roman-camera="overview" aria-pressed="true">Overview</button>
+            <button type="button" class="btn" data-roman-camera="star" aria-pressed="false">From the star</button>
+            <button type="button" class="btn" data-roman-camera="side" aria-pressed="false">From the side</button>
+          </div>
+        </div>
+      </figure>
+
+      <div class="card roman-parts">
+        <fieldset>
+          <legend>Parts</legend>
+          <label><input type="checkbox" data-roman-part="sunshade" checked /> Sunshade</label>
+          <label><input type="checkbox" data-roman-part="solar" checked /> Solar panels</label>
+          <label><input type="checkbox" data-roman-part="spacecraft" checked /> Instruments and spacecraft</label>
+          <label><input type="checkbox" data-roman-part="frame" checked /> Frame</label>
+          <label><input type="checkbox" data-roman-part="baffles" checked /> Baffles</label>
+          <label><input type="checkbox" data-roman-part="primary" checked /> Primary mirror</label>
+          <label><input type="checkbox" data-roman-part="secondary" checked /> Secondary mirror</label>
+          <label><input type="checkbox" data-roman-part="struts" checked /> <span class="roman-struts-label">Struts</span></label>
+        </fieldset>
+        <div class="btn-group">
+          <button type="button" class="btn" id="roman-optics-only">Optics only</button>
+          <button type="button" class="btn" id="roman-show-all">Show all</button>
+        </div>
+        <label class="roman-overlay-toggle">
+          <input type="checkbox" id="roman-overlay" />
+          <span>Draw the <span class="roman-pink">Telescopes tab’s struts</span> over the model</span>
+        </label>
+        <p class="roman-parts-note">
+          NASA’s file doesn’t divide the model into these parts. This page groups its pieces by where
+          they sit.
+        </p>
+      </div>
+    </section>
+
+    <section class="card roman-compare" aria-labelledby="roman-compare-title">
+      <h2 id="roman-compare-title">The struts: NASA’s model against JPL’s drawing</h2>
+      <p id="roman-compare-summary"></p>
+      <div class="scroll">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Telescopes tab</th>
+              <th scope="col">NASA’s model</th>
+              <th scope="col">Difference</th>
+              <th scope="col">Offset, Telescopes tab</th>
+              <th scope="col">Offset, model</th>
+            </tr>
+          </thead>
+          <tbody id="roman-compare-body"></tbody>
+        </table>
+      </div>
+      <p>
+        Directions are counter-clockwise from the right, as the star sees the telescope. The offset is
+        how far each strut’s line misses the centre, in units of the mirror’s radius R. None of the
+        struts points at the centre, which is why there are 12 spikes, not 6.
+      </p>
+      <p>
+        The model is a little more regular than JPL’s drawing. Its three pairs are exactly 120° apart,
+        and in each pair the struts are 95.1° apart. In the drawing the top pair is 93.4° apart and
+        the other two 96.1°. The model’s tubes are also thinner: 0.043 R, against 0.064 R. That
+        changes how bright the spikes are, but not where they point.
+      </p>
+      <button type="button" class="btn btn-primary" id="roman-use-preset">Try the Roman struts on the Telescopes tab</button>
+    </section>
+    </div>
+
     <section class="views" id="views" aria-label="Visualizations">
       <figure class="view view-sensor">
         <div class="sensor-box">
@@ -657,6 +754,16 @@
       image is the same FFT model as the other tabs, for one wavelength, a round opening and one
       strut through its centre, shown on a log scale across five decades. Width is in units of the
       opening’s radius R.
+    </p>
+    <p id="footer-roman" hidden>
+      3D model: NASA, from <a href="https://science.nasa.gov/3d-resources/nancy-grace-roman-space-telescope-a/">NASA
+      3D Resources</a> (“Nancy Grace Roman Space Telescope (A)”). Its parts are named for
+      WFIRST-AFTA, as Roman was known around 2015. This page sorts its pieces into parts and draws
+      the primary mirror as a mirror; nothing else is changed. Strut directions are measured from
+      the model’s tubes, seen along the telescope’s axis. The view has no perspective, so it shows
+      the shadow the struts cast on the incoming light. JPL’s drawing is A.J. Riggs’s Phase C
+      entrance-pupil ray-trace (2020), as on the Telescopes tab. Use of the model does not imply
+      NASA’s endorsement.
     </p>
     <p id="footer-telescope">
       The aperture is drawn as seen from the star: x right, y up, angles counter-clockwise from the

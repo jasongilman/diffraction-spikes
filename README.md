@@ -1,11 +1,13 @@
 # Diffraction spikes
 
-A single web page that explains **how diffraction spikes form**, in four tabs: **Telescopes**
+A single web page that explains **how diffraction spikes form**, in five tabs: **Telescopes**
 (reflecting telescopes' struts and mirror edges), **Camera** (a camera's iris: the six-blade
 iris of the iPhone 18 Pro's main camera, or a lens iris of 3 to 12 straight or curved blades; see
 [Camera](#camera)), **Diffraction** (a ripple tank of waves meeting obstructions; see
-[Diffraction](#diffraction)) and **One strut** (a 3D walkthrough of a single strut; see
-[One strut](#one-strut)). The tab is kept in the URL (`#camera`, `#diffraction`, `#strut`).
+[Diffraction](#diffraction)), **One strut** (a 3D walkthrough of a single strut; see
+[One strut](#one-strut)) and **Roman model** (NASA's 3D model of the Roman Space Telescope; see
+[Roman model](#roman-model)). The tab is kept in the URL (`#camera`, `#diffraction`, `#strut`,
+`#roman`).
 
 **Live page:** https://jasongilman.github.io/diffraction-spikes/
 
@@ -40,8 +42,9 @@ iris of the iPhone 18 Pro's main camera, or a lens iris of 3 to 12 straight or c
 The selected strut is pink everywhere: in the aperture diagram, as ticks at the edge of the
 sensor image marking its spike, and as diffracted light in the 3D view.
 
-The page makes no network requests and loads no remote assets; three.js and the PSF worker are
-bundled in.
+The page makes no requests to other sites and loads no remote assets; three.js, the PSF worker,
+NASA's Roman model and its Draco decoder are bundled in (the Roman tab fetches the model, 1 MB,
+from the page's own files the first time it opens).
 
 ### Camera
 
@@ -185,6 +188,28 @@ image on the screen; sliders set the strut's angle and width. **Turn** and **Til
 straight past the strut, leaving its fan and the spike it makes (by Babinet's principle, the pattern
 of that strip as if it were an opening): the spike on its own. A lens stands in for the mirrors so
 the light's path stays straight. The spec is in [docs/STRUT_TAB_SPEC.md](docs/STRUT_TAB_SPEC.md).
+
+### Roman model
+
+The fifth tab shows NASA's 3D model of the Nancy Grace Roman Space Telescope
+([NASA 3D Resources](https://science.nasa.gov/3d-resources/nancy-grace-roman-space-telescope-a/),
+"Nancy Grace Roman Space Telescope (A)"). Tick boxes show or hide its parts (sunshade, solar
+panels, instruments and spacecraft, frame, baffles, primary mirror, secondary mirror, struts);
+**Optics only** keeps the baffles, mirrors and struts. **Overview**, **From the star** and **From
+the side** turn the view, which has no perspective, so from the star it shows the struts' shadow on
+the incoming light. A switch draws the Telescopes tab's Roman struts over the model in pink, and a
+table compares them with the model's tubes. The model's six struts point within 1.1° of the
+preset's and miss the axis by 0.18 R on the same sides, like the preset. The model is more regular,
+though: its pairs are exactly 120° apart, each splayed 95.1°. Its tubes are 0.043 R wide, against
+0.064 R. A button opens the Roman preset on the Telescopes tab.
+
+NASA's file is one mesh with a primitive per material, and its materials cut across parts, so
+`scripts/roman-model.mjs` regroups it. It reads NASA's file, unchanged, from `models/roman-nasa.glb`,
+and writes `src/assets/roman.glb`, the same triangles with one node per part (each piece, a set of
+triangles that share corners, goes by where it sits) and Draco-compressed, and
+`src/data/romanModel.ts`, the struts measured from the model's tubes in the entrance pupil. Run it
+with `node scripts/roman-model.mjs` (add `--report` to list the pieces in each part) after
+changing either.
 
 ### Exposure and display
 
@@ -371,14 +396,15 @@ new image), the "?" help buttons (Enter, Space, Escape, focus and click), the Ca
 hash, 12, 6 and 0 spikes at f/1.8, f/4 and f/1.48, the f-number slider, dragging the iris, its
 lights and help, the chart; the lens iris with 7, 5, 12 and 9 straight blades and 9 curved ones at
 f/2.8 and f/8, and back to the iPhone; the arrow keys between tabs, and loading `#camera`), the
-Diffraction and One strut tabs (see the header of `scripts/smoke.mjs`), and that the console stays
+Diffraction, One strut and Roman model tabs (see the header of `scripts/smoke.mjs`), and that the console stays
 free of errors, and saves screenshots of both tabs and the lens iris
 (`--out DIR` to choose where).
 
 Source layout: `src/main.ts` (the page: state, tabs, wiring, photon exposure), `src/app` (strut
 editor, the camera tab's iris diagram, chart and controls, help buttons, lifecycle helpers,
 stylesheet), `src/config` (types, presets, light settings, parsing), `src/data` (the iPhone 18
-Pro iris's traced blade), `src/physics` (FFT, mirror shapes, the iris, pupil, PSF, spike
+Pro iris's traced blade, and the struts measured from NASA's Roman model), `src/assets` (NASA's
+Roman model, regrouped into parts), `src/physics` (FFT, mirror shapes, the iris, pupil, PSF, spike
 counting, sampler; the iris core in `iris.ts`, with the iPhone's and the lens iris's mechanisms
 beside it), `src/worker` (PSF worker and client), `src/view2d` (sensor image),
 `src/view3d` (three.js scene and ray-traced optics). See `docs/ARCHITECTURE.md`.
@@ -414,3 +440,8 @@ which iFixit publishes under [CC BY-NC-SA 3.0](https://creativecommons.org/licen
 so that file is shared under CC BY-NC-SA 3.0 (changes: outline traced, simplified and scaled).
 The built page includes it, so it may not be used commercially; the camera tab's footer credits
 iFixit.
+
+The Roman Space Telescope model (`models/roman-nasa.glb`, and `src/assets/roman.glb` made from
+it) is NASA's, from [NASA 3D Resources](https://github.com/nasa/NASA-3D-Resources), used under
+NASA's [media usage guidelines](https://www.nasa.gov/nasa-brand-center/images-and-media/). The
+Roman tab's footer credits NASA and notes that its use doesn't imply NASA's endorsement.

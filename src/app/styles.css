@@ -599,6 +599,46 @@ body {
   .strut-side > * { flex: 1 1 0; min-width: 0; }
 }
 
+/* ---- Roman model tab */
+.roman-views { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 280px); gap: 16px; align-items: start; margin-top: 8px; }
+.roman-scene-box { aspect-ratio: 16 / 11; }
+.roman-scene-label { top: 8px; bottom: auto; }
+.roman-status {
+  position: absolute; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  margin: 0; padding: 1rem;
+  text-align: center;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.roman-status[hidden] { display: none; }
+.roman-scene-box.unsupported .scene-label { display: none; }
+.roman-parts { padding: 12px 16px; display: flex; flex-direction: column; gap: 12px; }
+.roman-parts fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.roman-parts legend {
+  padding: 0; margin-bottom: 6px;
+  font-size: 0.8em; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 700;
+}
+.roman-parts label { display: flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; }
+.roman-parts input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); flex: none; }
+.roman-struts-label { font-weight: 600; }
+.roman-overlay-toggle { align-items: flex-start !important; line-height: 1.35; }
+.roman-overlay-toggle input { margin-top: 2px; accent-color: var(--highlight); }
+.roman-pink { color: var(--highlight); font-weight: 600; }
+.roman-parts-note { margin: 0; font-size: 0.85em; color: var(--muted); line-height: 1.45; }
+.roman-compare { padding: 12px 16px 16px; margin: 16px 0; }
+.roman-compare h2 { font-size: 1.1rem; margin: 4px 0 8px; }
+.roman-compare p { max-width: 75ch; margin: 0 0 10px; }
+.roman-compare .scroll { overflow-x: auto; margin: 4px 0 12px; }
+.roman-compare table { border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 0.93em; }
+.roman-compare th, .roman-compare td { padding: 4px 16px 4px 0; text-align: right; white-space: nowrap; }
+.roman-compare th { color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--border); }
+@media (max-width: 760px) {
+  .roman-views { grid-template-columns: 1fr; }
+  .roman-parts fieldset { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
+}
+
 @media (max-width: 760px) {
   .controls { grid-template-columns: 1fr; }
   .editor-box { max-width: 300px; margin: 0 auto; }
