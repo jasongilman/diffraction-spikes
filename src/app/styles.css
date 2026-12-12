@@ -154,13 +154,12 @@ body {
 }
 .control-group h3 {
   margin: 0;
-  font-size: 0.8em;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--muted);
+  font-size: 0.95em;
+  font-weight: 600;
+  color: var(--fg);
 }
 .controls-side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.control-group h3 .tally { margin-left: 6px; text-transform: none; letter-spacing: 0; font-weight: 400; }
+.control-group h3 .tally { margin-left: 6px; font-weight: 400; color: var(--muted); }
 
 /* On-demand help: a "?" beside each group's heading toggles an inline panel. */
 .group-head { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; }
