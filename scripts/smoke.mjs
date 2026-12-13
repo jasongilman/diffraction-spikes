@@ -519,6 +519,12 @@ try {
     'the article’s One strut shows only the walkthrough, the 3D view and the image',
   );
   check(!(await shown('#strut-rotate')) && !(await shown('#strut-width-edge')), 'no Rotate or Strut width slider before there is a strut');
+  await art.click('#strut-pause-mini');
+  const paused0 = await artScene.screenshot();
+  await art.waitForTimeout(400);
+  check((await art.locator('#strut-pause-mini').getAttribute('aria-label')) === 'Play motion' && paused0.equals(await artScene.screenshot()), 'the article’s small pause button stops the motion');
+  await art.click('#strut-pause-mini');
+  check((await art.locator('#strut-pause-mini').getAttribute('aria-label')) === 'Pause motion', 'and plays it again');
   await art.click('#strut-next');
   await art.click('#strut-next');
   check((await shown('#strut-rotate')) && (await shown('#strut-width-edge')), 'from step 3, Rotate and Strut width sliders on the 3D view');

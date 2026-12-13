@@ -707,6 +707,19 @@ body {
 .article-embed .tab-only { display: none !important; }
 .article-embed .orbit-slider.article-only { display: flex !important; }
 .article-embed .strut-article-note.article-only { display: block !important; }
+.article-embed .scene-pause.article-only { display: flex !important; }
+.article-embed .strut-scene-box.unsupported .scene-pause { display: none !important; }
+.scene-pause {
+  position: absolute; top: 8px; right: 8px;
+  align-items: center; justify-content: center;
+  width: 28px; height: 28px; padding: 0;
+  border-radius: 50%; font-size: 11px; line-height: 1; letter-spacing: -1px; cursor: pointer;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--card) 72%, transparent);
+  border: 1px solid color-mix(in srgb, var(--fg) 12%, transparent);
+}
+.scene-pause:hover { color: var(--fg); }
+.scene-pause:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .article-embed .strut-views:is([data-step="1"], [data-step="2"]) .orbit-slider.article-only,
 .article-embed .strut-scene-box.unsupported .orbit-slider.article-only { display: none !important; }
 .article-embed .strut-views[data-step="5"] .orbit-slider.article-only { box-shadow: 0 0 0 2px var(--accent); }

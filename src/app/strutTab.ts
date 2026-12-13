@@ -221,11 +221,13 @@ export class StrutTab {
     const orbit = () => this.scene?.setOrbit(Number(turn.value), Number(tilt.value));
     turn.addEventListener('input', orbit);
     tilt.addEventListener('input', orbit);
-    $('strut-pause').addEventListener('click', () => {
+    const togglePause = () => {
       this.paused = !this.paused;
       this.scene?.setPaused(this.paused);
       this.renderControls();
-    });
+    };
+    $('strut-pause').addEventListener('click', togglePause);
+    $('strut-pause-mini').addEventListener('click', togglePause);
 
     // Watch the 3D view itself: in the article its section has no box of its own (display: contents).
     watchVisibility($('strut-scene-box'), (v) => {
@@ -569,6 +571,10 @@ export class StrutTab {
               ? 'The image on the screen, computed (log scale): the spike runs at right angles to the strut.'
               : 'The image on the screen, computed (log scale). Pink ticks: where the fan’s edges land.';
     $('strut-pause').textContent = this.paused ? 'Play motion' : 'Pause motion';
+    const mini = $('strut-pause-mini');
+    mini.textContent = this.paused ? '▶' : '❚❚';
+    mini.setAttribute('aria-label', this.paused ? 'Play motion' : 'Pause motion');
+    mini.title = this.paused ? 'Play motion' : 'Pause motion';
 
     // The opening panel.
     this.strutRect.setAttribute('transform', `rotate(${this.angle})`);
