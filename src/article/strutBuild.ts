@@ -118,9 +118,11 @@ export class StrutBuildFigure {
     this.removeBtn = button('− Remove strut', () => this.go(this.frame - 1));
     this.addBtn = button('+ Add strut', () => this.go(this.frame + 1), 'btn btn-primary');
     this.readout = el('span', 'af-readout');
-    this.resetBtn = button('Reset positions', () => this.reset());
+    // In the drawing's corner, so it can come and go without moving anything.
+    this.resetBtn = button('Reset positions', () => this.reset(), 'btn af-reset');
+    this.resetBtn.hidden = true;
     if (this.scopes.length > 1) controls.append(this.scopeGroup.element);
-    controls.append(this.removeBtn, this.addBtn, this.readout, this.resetBtn);
+    controls.append(this.removeBtn, this.addBtn, this.readout);
 
     this.pupil = new PupilDrawing('The opening');
     this.star = new StarView({ label: 'A star' });
@@ -130,7 +132,7 @@ export class StrutBuildFigure {
     // honour touch-action (no scrolling from a finger that lands there) on HTML elements but not on SVG shapes.
     this.wrap = el('div', 'af-pupil-wrap');
     this.grabs = el('div', 'af-grabs');
-    this.wrap.append(this.pupil.element, this.grabs);
+    this.wrap.append(this.pupil.element, this.grabs, this.resetBtn);
     left.append(this.wrap, el('figcaption', '', 'The opening, as the star sees it'));
     const right = el('figure', 'af-panel');
     right.append(this.star.element, el('figcaption', '', 'The star it makes'));
@@ -334,8 +336,7 @@ export class StrutBuildFigure {
     this.addBtn.setAttribute('aria-label', `Add one of ${this.name}’s struts`);
     this.removeBtn.setAttribute('aria-label', `Remove the last of ${this.name}’s struts`);
     this.resetBtn.setAttribute('aria-label', `Put ${this.name}’s struts back where they are on the telescope`);
-    // Hidden but still taking its room, so the row doesn't reflow (and move the drawing) mid-drag.
-    this.resetBtn.style.visibility = turned ? '' : 'hidden';
+    this.resetBtn.hidden = !turned;
   }
 
   /** What the highlighted strut does. */

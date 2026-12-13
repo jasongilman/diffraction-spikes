@@ -38,7 +38,7 @@ export class IrisFigure {
     });
     const views = el('div', 'af-pair');
     const left = el('figure', 'af-panel af-panel-iris');
-    left.append(this.editor.element, el('figcaption', '', 'The iris, seen from behind the lens. Drag a blade’s handle toward the centre to close it.'));
+    left.append(this.editor.element, el('figcaption', '', 'The iris, seen from behind the lens'));
     const right = el('figure', 'af-panel');
     right.append(this.star.element, el('figcaption', '', 'A bright light through it, in white light'));
     views.append(left, right);
