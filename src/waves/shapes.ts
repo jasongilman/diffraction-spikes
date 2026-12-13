@@ -156,9 +156,9 @@ export function openIntervals(shapes: readonly Shape[]): [number, number][] {
 
 // ---------------------------------------------------------------- presets
 
-export type PresetId = 'slit' | 'double' | 'grating' | 'edge' | 'block' | 'circle' | 'open';
+export type PresetId = 'strut' | 'slit' | 'double' | 'grating' | 'edge' | 'block' | 'open';
 
-export const PRESET_IDS: PresetId[] = ['slit', 'double', 'grating', 'edge', 'circle', 'block', 'open'];
+export const PRESET_IDS: PresetId[] = ['strut', 'slit', 'double', 'grating', 'edge', 'block', 'open'];
 
 /** Preset parameters. Lengths in tank units; count is a number of gaps. */
 export interface PresetParams {
@@ -169,7 +169,8 @@ export interface PresetParams {
   gratingSpacing: number;
   count: number;
   side: number;
-  radius: number;
+  /** The strut's width: the diameter of a round tube seen end-on. */
+  tube: number;
 }
 
 export type ParamKey = keyof PresetParams;
@@ -197,6 +198,7 @@ export const BARRIER_DEPTH = 0.02;
 const BARRIER_REACH = 0.8;
 
 export const PRESET_SPECS: Record<PresetId, PresetSpec> = {
+  strut: { id: 'strut', label: 'Strut', sliders: [{ key: 'tube', label: 'Tube width', min: 0.5, max: 20 }] },
   slit: { id: 'slit', label: 'Single slit', sliders: [{ key: 'gap', label: 'Slit width', min: 0.5, max: 20 }] },
   double: {
     id: 'double',
@@ -216,7 +218,6 @@ export const PRESET_SPECS: Record<PresetId, PresetSpec> = {
     ],
   },
   edge: { id: 'edge', label: 'Edge', sliders: [] },
-  circle: { id: 'circle', label: 'Circle', sliders: [{ key: 'radius', label: 'Radius', min: 0.25, max: 10 }] },
   block: { id: 'block', label: 'Block', sliders: [{ key: 'side', label: 'Side', min: 1, max: 20 }] },
   open: { id: 'open', label: 'Open', sliders: [] },
 };
@@ -230,7 +231,7 @@ export function defaultParams(lambda: number): PresetParams {
     gratingSpacing: 3 * lambda,
     count: 5,
     side: 6 * lambda,
-    radius: 2 * lambda,
+    tube: 4 * lambda,
   };
 }
 
@@ -302,8 +303,9 @@ export function buildPreset(id: PresetId, params: PresetParams): Shape[] {
       return barrierWithGaps(gapsFor(p.count, p.gratingGap, p.gratingSpacing));
     case 'edge':
       return [barrier(-BARRIER_REACH, 0)];
-    case 'circle':
-      return [{ kind: 'circle', x: BARRIER_X, y: 0, r: p.radius }];
+    case 'strut':
+      // A round tube, like Roman's, seen end-on.
+      return [{ kind: 'circle', x: BARRIER_X, y: 0, r: p.tube / 2 }];
     case 'block':
       return [{ kind: 'rect', x: BARRIER_X, y: 0, w: p.side, h: p.side, angle: 0 }];
     case 'open':

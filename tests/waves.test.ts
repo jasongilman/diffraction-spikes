@@ -170,7 +170,7 @@ describe('shapes', () => {
       const f = fitParams('grating', q);
       expect(g[1][0] - g[0][0]).toBeCloseTo(f.gratingSpacing);
     }
-    expect(buildPreset('circle', p)).toEqual([{ kind: 'circle', x: expect.any(Number), y: 0, r: p.radius }]);
+    expect(buildPreset('strut', p)).toEqual([{ kind: 'circle', x: expect.any(Number), y: 0, r: p.tube / 2 }]);
     expect(buildPreset('open', p)).toEqual([]);
     expect(blockedIntervals(buildPreset('edge', p))[0][1]).toBeCloseTo(0);
   });
@@ -266,6 +266,6 @@ describe('readout', () => {
     expect(f.number).toBeCloseTo(16 / 20);
     expect(f.zone).toBe('between');
     expect(fresnel(buildPreset('edge', defaultParams(lam)), lam, 1)).toBeNull();
-    expect(fresnel(buildPreset('circle', defaultParams(lam)), lam, 0.4)!.size).toBeCloseTo(4 * lam);
+    expect(fresnel(buildPreset('strut', defaultParams(lam)), lam, 0.4)!.size).toBeCloseTo(4 * lam);
   });
 });

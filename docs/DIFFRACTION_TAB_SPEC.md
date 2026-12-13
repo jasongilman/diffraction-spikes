@@ -161,11 +161,11 @@ and bottom absorbing layers so no light passes around their ends.
 
 | Preset | Shapes | Sliders (in λ) while unedited |
 |---|---|---|
-| **Single slit** (default) | a barrier with one gap | slit width (0.5–20) |
+| **Strut** (default) | one circle on the centre line: a round tube, like Roman's, seen end-on | tube width, the diameter (0.5–20) |
+| **Single slit** | a barrier with one gap | slit width (0.5–20) |
 | **Double slit** | a barrier with two gaps | slit width (0.5–10), spacing (2–30) |
 | **Grating** | a barrier with N gaps | slits (2–10), slit width (0.5–5), spacing (1–10), its own values |
 | **Edge** | a barrier filling the lower half | none |
-| **Circle** | one circle on the centre line | radius (0.25–10) |
 | **Block** | a square on the centre line | side (1–20) |
 | **Open** | nothing | none |
 
@@ -177,16 +177,18 @@ and bottom absorbing layers so no light passes around their ends.
 ### 4.3 Help text (the "?" buttons)
 
 Each control group has a "?" (`src/app/help.ts`). The preset help explains the current preset:
-the single slit's spread (half-width ≈ λ / slit width); fringes of double slits and gratings; the
-edge; and the circle's bright line in the middle of its shadow (the 2D Arago spot).
+the strut's spread light (its spike) and the bright line in the middle of its shadow (the 2D Arago
+spot); the single slit's spread (half-width ≈ λ / slit width); fringes of double slits and
+gratings; and the edge.
 
-**Strut preset: removed.** The first build had a Strut preset (a rectangle as deep as the
+**Strut preset: rebuilt as a round tube.** The first build had a Strut preset (a rectangle as deep as the
 barriers) and a Swap button between it and a slit of the same width, for Babinet's principle. It
 was removed: as built it was a flat plate facing the light, not a vane seen edge-on, and on this
 unfocused screen Babinet's principle doesn't show (a telescope separates the scattered light from
 the unblocked wave by focusing the unblocked wave into the star's core; here they overlap). A
-strut seen end-on can be built from shapes: a circle for a round rod, a thin rectangle turned to
-lie along the light for a flat vane.
+strut seen end-on is a circle for a round tube or rod, a thin rectangle turned to lie along the
+light for a flat vane. The Strut preset is now the round tube (Roman's struts are tubes), the
+tank's default; it replaced the Circle preset, which built the same shape.
 
 ## 5. Wavelength
 
@@ -219,7 +221,7 @@ depth, standing at the obstructions' right-hand edge.
 
 It agrees with the textbook formulas in the far field (tests: a single slit's first dark fringe
 at sin θ = λ/a, double-slit fringe spacing at sin θ = λ/d, both within 5%), and the settled
-default single slit matches it to 9% RMS in the smoke test.
+single slit matches it to 9% RMS in the smoke test.
 
 ### 6.3 Where they differ
 
@@ -320,10 +322,10 @@ runs off the screen).
 **Smoke (`scripts/smoke.mjs`)**
 
 ArrowRight from the camera tab opens it and sets `#diffraction`; its own views replace the
-sensor; the tank runs; the default single slit settles within 15% RMS of the reference and is
-brightest on the axis; Pause stops it and Step advances it; a new slit width resets the
-measurement; the Circle preset loads one circle with a
-radius slider; dragging it moves it and marks the preset edited; the arrow keys move the screen;
+sensor; the tank runs and opens on the Strut preset (one circle, a tube-width slider); the single
+slit settles within 15% RMS of the reference and is brightest on the axis; Pause stops it and Step
+advances it; a new slit width resets the measurement; the Strut preset loads one circle with a
+tube-width slider; dragging it moves it and marks the preset edited; the arrow keys move the screen;
 Log scale redraws the graph; Pin curve labels the curve with the radius; loading `#diffraction`
 opens the tab; no console errors; a screenshot is saved.
 

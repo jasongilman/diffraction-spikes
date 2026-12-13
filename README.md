@@ -136,10 +136,10 @@ obstructions, and light a screen on the right. It shows how an edge bends a wave
 every spike on the other two tabs comes from. The full spec is in
 [docs/DIFFRACTION_TAB_SPEC.md](docs/DIFFRACTION_TAB_SPEC.md).
 
-- **Controls:** **Preset** buttons load a starting arrangement of shapes: **Single slit** (the
-  default), **Double slit**, **Grating**, **Edge**, **Circle**, **Block** and
-  **Open**. Until you edit the shapes by hand, sliders set the preset's sizes in wavelengths
-  (slit width, spacing, number of slits, radius, side). **Add rectangle** and **Add circle** add
+- **Controls:** **Preset** buttons load a starting arrangement of shapes: **Strut** (the
+  default: a round tube like Roman's seen end-on, so a circle), **Single slit**, **Double slit**,
+  **Grating**, **Edge**, **Block** and **Open**. Until you edit the shapes by hand, sliders set the
+  preset's sizes in wavelengths (tube width, slit width, spacing, number of slits, side). **Add rectangle** and **Add circle** add
   shapes (up to 24); drag a shape to move it, and the selected (pink) one's handles to resize or
   turn it; the arrow keys move a focused shape by 0.1 λ (Shift: 1 λ) and Delete removes it.
   **Wavelength** (2–8% of the tank's height; the shapes keep their size in the tank, so their

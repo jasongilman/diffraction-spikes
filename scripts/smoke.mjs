@@ -17,7 +17,7 @@
 // a glow at f/2.8, soft spikes at f/8) and back; the arrow keys between
 // tabs; and that loading the page at #camera opens that tab. Then the
 // Diffraction tab: the URL hash, the ripple tank running, Pause and Step, the
-// default single slit settling close to the shadow-only reference, preset
+// default Strut preset (a round tube end-on), the single slit settling close to the shadow-only reference, preset
 // sliders, dragging a circle, moving the screen, the log scale, pinning a curve, and loading the page at #diffraction.
 // Then the One strut tab: the URL hash, the 3D scene moving, the walkthrough, turning the strut (slider
 // and drag) without a recompute, the width slider recomputing, the camera buttons, the turn and tilt
@@ -319,6 +319,11 @@ try {
   const s0 = Number(await wave('steps'));
   await page.waitForTimeout(1500);
   check(Number(await wave('steps')) > s0, 'the ripple tank is running');
+  check(
+    (await page.getAttribute('[data-wave-preset=strut]', 'aria-pressed')) === 'true' && (await wave('shapes')) === '1' && (await page.isVisible('#wave-param-tube')),
+    'the tank opens on the Strut preset: one round tube, with a tube-width slider',
+  );
+  await page.click('[data-wave-preset=slit]');
   await page.click('#wave-ref');
   await page.waitForFunction(() => document.getElementById('wave-stage').dataset.settled === 'true', null, { timeout: 240000 });
   const rms = Number(await wave('refRms'));
@@ -342,8 +347,8 @@ try {
   await page.$eval('#wave-param-gap', (el) => { el.value = '40'; el.dispatchEvent(new Event('input', { bubbles: true })); });
   await page.waitForTimeout(300);
   check((await page.locator('.wave-graph-svg .measured.settling').count()) === 1 && (await wave('settled')) === 'false', 'a new slit width resets the measurement');
-  await page.click('[data-wave-preset=circle]');
-  check((await wave('shapes')) === '1' && (await page.isVisible('#wave-param-radius')), 'the Circle preset loads one circle with a radius slider');
+  await page.click('[data-wave-preset=strut]');
+  check((await wave('shapes')) === '1' && (await page.isVisible('#wave-param-tube')), 'the Strut preset loads one circle with a tube-width slider');
   await page.locator('#wave-field-box').scrollIntoViewIfNeeded();
   const box = await page.locator('#wave-field-box').boundingBox();
   // The circle sits 30% across, on the centre line.
@@ -351,7 +356,7 @@ try {
   await page.mouse.down();
   await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.4, { steps: 5 });
   await page.mouse.up();
-  check((await page.isVisible('#wave-edited')) && (await page.locator('[data-wave-preset=circle]').getAttribute('aria-pressed')) === 'false', 'dragging the circle moves it and marks the preset edited');
+  check((await page.isVisible('#wave-edited')) && (await page.locator('[data-wave-preset=strut]').getAttribute('aria-pressed')) === 'false', 'dragging the circle moves it and marks the preset edited');
   check((await page.textContent('#wave-selected')).includes('circle'), 'the dragged circle is selected');
   const label0 = await page.textContent('.screen-label');
   await page.focus('.screen-line');
