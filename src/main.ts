@@ -1,5 +1,7 @@
 /**
- * The diffraction-spikes page, in four tabs. Telescopes: a strut editor on
+ * The diffraction-spikes page, in six tabs. Article (article/articleTab.ts):
+ * a blog post with the simulations in line, two of them the Diffraction and
+ * One strut tabs' own sections, moved in while it is open. Telescopes: a strut editor on
  * top, and below it the star as the sensor records it (the real PSF, sampled
  * photon by photon) beside a 3D model of the telescope. Camera: a camera's
  * iris (app/cameraTab.ts: the iPhone 18 Pro's, or a lens iris of 3 to 12
@@ -19,6 +21,7 @@ import { CameraTab } from './app/cameraTab';
 import { DiffractionTab } from './app/diffractionTab';
 import { StrutTab } from './app/strutTab';
 import { RomanTab } from './app/romanTab';
+import { ArticleTab } from './article/articleTab';
 import { APERTURES } from './physics/aperture';
 import { spikeDirections } from './physics/spikes';
 import { SensorView } from './view2d/sensor';
@@ -65,10 +68,11 @@ const CAMERA_EXPLANATIONS: Record<CameraPreset, string> = {
   across: "Across the selected strut: its diffracted light stays in a thin sheet; it doesn't spread along the strut's length.",
 };
 
-type Tab = 'telescope' | 'camera' | 'diffraction' | 'strut' | 'roman';
+type Tab = 'article' | 'telescope' | 'camera' | 'diffraction' | 'strut' | 'roman';
 /** URL hash of each tab. */
-const TAB_HASH: Record<Tab, string> = { telescope: '', camera: '#camera', diffraction: '#diffraction', strut: '#strut', roman: '#roman' };
+const TAB_HASH: Record<Tab, string> = { article: '', telescope: '#telescope', camera: '#camera', diffraction: '#diffraction', strut: '#strut', roman: '#roman' };
 const TAB_TITLE: Record<Tab, string> = {
+  article: 'How the iPhone 18 Pro camera is similar to the Roman Space Telescope',
   telescope: 'Diffraction spikes: why stars look like stars',
   camera: 'Diffraction spikes: the iris of a camera',
   diffraction: 'Diffraction: how an edge bends a wave',
@@ -159,7 +163,7 @@ let camera: CameraPreset = 'default';
 /** The light's spectrum: one wavelength or a filter band. */
 let light: LightId = DEFAULT_LIGHT;
 let userPaused = mediaMatches(REDUCED_MOTION);
-let tab: Tab = 'telescope';
+let tab: Tab = 'article';
 let visible = true;
 
 // ---------------------------------------------------------------- parts
@@ -201,6 +205,8 @@ const romanTab = new RomanTab({
     window.scrollTo({ top: 0 });
   },
 });
+
+const articleTab = new ArticleTab({ reducedMotion: mediaMatches(REDUCED_MOTION) });
 
 const cameraTab = new CameraTab(() => {
   if (tab !== 'camera') return;
@@ -419,7 +425,7 @@ const psfRequestKey = () => `${configKey(activeConfig())}|${LIGHTS[activeLight()
  * drag updates the image as fast as the worker can keep up.
  */
 function requestPsf(): void {
-  if (tab === 'diffraction' || tab === 'strut' || tab === 'roman') return;
+  if (tab !== 'telescope' && tab !== 'camera') return;
   if (psfInFlight || psfKey === psfRequestKey()) return;
   psfInFlight = true;
   const key = psfRequestKey();
@@ -631,9 +637,12 @@ function setTab(next: Tab, focus = false): void {
   const isWaves = next === 'diffraction';
   const isStrut = next === 'strut';
   const isRoman = next === 'roman';
+  const isArticle = next === 'article';
+  // The article holds the diffraction and one-strut tabs' sections while it is open.
+  articleTab.placeEmbeds(isArticle);
   // The sensor and 3D/chart views belong to the telescope and camera tabs; the
-  // diffraction, one-strut and Roman tabs have their own, inside their panels.
-  $('views').hidden = isWaves || isStrut || isRoman;
+  // other tabs have their own, inside their panels.
+  $('views').hidden = isWaves || isStrut || isRoman || isArticle;
   $('view-3d').hidden = isCamera;
   $('view-chart').hidden = !isCamera;
   $('footer-camera').hidden = !isCamera;
@@ -642,13 +651,13 @@ function setTab(next: Tab, focus = false): void {
   $('footer-strut').hidden = !isStrut;
   $('footer-roman').hidden = !isRoman;
   document.title = TAB_TITLE[next];
-  diffractionTab.setShown(isWaves);
-  strutTab.setShown(isStrut);
+  diffractionTab.setShown(isWaves || isArticle);
+  strutTab.setShown(isStrut || isArticle);
   romanTab.setShown(isRoman);
   updateSensorScale();
   cameraTab.setChartShown(isCamera);
   if (isCamera) cameraTab.render();
-  else if (!isWaves && !isStrut && !isRoman) renderControls();
+  else if (next === 'telescope') renderControls();
   if (changed) {
     updateHighlightMarks();
     updateRunning();
@@ -664,16 +673,15 @@ function setTab(next: Tab, focus = false): void {
   }
 }
 
-const tabFromHash = (): Tab =>
-  /^#cameras?$/.test(location.hash)
-    ? 'camera'
-    : /^#(diffraction|waves)$/.test(location.hash)
-      ? 'diffraction'
-      : /^#(one-)?strut$/.test(location.hash)
-        ? 'strut'
-        : /^#roman$/.test(location.hash)
-          ? 'roman'
-          : 'telescope';
+/** Each tab's URL hashes; no hash (or an unknown one) opens the article. */
+const HASH_TABS: [RegExp, Tab][] = [
+  [/^#telescopes?$/, 'telescope'],
+  [/^#cameras?$/, 'camera'],
+  [/^#(diffraction|waves)$/, 'diffraction'],
+  [/^#(one-)?strut$/, 'strut'],
+  [/^#roman$/, 'roman'],
+];
+const tabFromHash = (): Tab => HASH_TABS.find(([re]) => re.test(location.hash))?.[1] ?? 'article';
 const tabOf = (b: HTMLElement): Tab => b.id.replace('tab-', '') as Tab;
 
 for (const b of tabButtons) {

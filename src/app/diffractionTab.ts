@@ -56,6 +56,8 @@ const MIN_FPS = 45;
 const FPS_WINDOW_S = 2;
 
 const PRESET_NOTES: Record<PresetId, string> = {
+  strut:
+    'A telescope strut seen end-on: a round tube, like one of the Roman Space Telescope’s, cut across. The waves bend round both sides into its shadow and spread out sideways: that spread light is the strut’s spike. Where they meet behind it there is a bright line in the middle of the shadow (in 3D, behind a disc, this is the Arago spot). A thinner tube spreads the light wider, and its shadow fills in sooner.',
   slit:
     'A barrier with one slit. The light spreads out of the slit into a central beam whose angular half-width is about λ divided by the slit width: a narrower slit spreads the light wider. Dark fringes separate the beam from fainter side beams.',
   double:
@@ -63,8 +65,6 @@ const PRESET_NOTES: Record<PresetId, string> = {
   grating:
     'A barrier with many evenly spaced slits. The fringes of a double slit sharpen into narrow beams at the same angles as the slits are added, with faint ripples between them: a diffraction grating.',
   edge: 'A barrier filling the lower half. Light bends into the shadow, fading smoothly, and the lit side shows fringes that get closer together away from the edge.',
-  circle:
-    'A circular obstacle, like a round post seen end-on. The waves bend round both sides and meet behind it, so there is a bright line in the middle of its shadow (in 3D, behind a disc, this is the Arago spot). A smaller circle spreads the light wider and its shadow fills in sooner.',
   block: 'A square block. Its shadow has fringes at both edges, and the waves that bend round its corners interfere behind it.',
   open: 'Nothing in the way: a plane wave lights the screen evenly. Add shapes of your own.',
 };
@@ -94,9 +94,9 @@ export class DiffractionTab {
   private lambda = LAMBDA.start;
   private shapes: Shape[] = [];
   private selected = -1;
-  private preset: PresetId | null = 'slit';
+  private preset: PresetId | null = 'strut';
   /** The preset last loaded, for the "edited" note. */
-  private lastPreset: PresetId = 'slit';
+  private lastPreset: PresetId = 'strut';
   private params: PresetParams = defaultParams(LAMBDA.start);
   private screenX = 0.85 * ASPECT;
   private paused: boolean;
@@ -162,7 +162,7 @@ export class DiffractionTab {
 
     this.initTank();
     this.buildControls();
-    this.loadPreset('slit');
+    this.loadPreset('strut');
     this.readTheme();
 
     watchSize(this.row, () => this.layout());
@@ -686,6 +686,7 @@ export class DiffractionTab {
     const L = this.lambda;
     const sel = this.shapes[this.selected];
     const only = this.shapes.length === 1 ? this.shapes[0] : undefined;
+    if (this.preset === 'strut') return `strut ${inL(this.params.tube / L)} wide`;
     const c = sel?.kind === 'circle' ? sel : only?.kind === 'circle' ? only : undefined;
     if (c) return `circle r = ${inL(c.r / L)}`;
     if (this.preset) {

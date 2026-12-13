@@ -17,7 +17,7 @@
 // a glow at f/2.8, soft spikes at f/8) and back; the arrow keys between
 // tabs; and that loading the page at #camera opens that tab. Then the
 // Diffraction tab: the URL hash, the ripple tank running, Pause and Step, the
-// default single slit settling close to the shadow-only reference, preset
+// default Strut preset (a round tube end-on), the single slit settling close to the shadow-only reference, preset
 // sliders, dragging a circle, moving the screen, the log scale, pinning a curve, and loading the page at #diffraction.
 // Then the One strut tab: the URL hash, the 3D scene moving, the walkthrough, turning the strut (slider
 // and drag) without a recompute, the width slider recomputing, the camera buttons, the turn and tilt
@@ -25,6 +25,10 @@
 // Then the Roman model tab: the URL hash, NASA's model loading, hiding parts, Optics only and Show
 // all, the view from the star and the overlay of the preset's struts, the comparison table, the
 // button that opens the Roman preset on the Telescopes tab, and loading #roman.
+// Then the Article tab (the default, with no hash): the Diffraction and One strut tabs' sections in
+// line and back in their tabs when those open, the strut-by-strut figures (Roman 12, Hubble 4 with a
+// parallel strut), the mirror shapes, the iPhone iris figure (12 spikes at f/1.8, 6 at f/4), the
+// photos, and the links to other tabs.
 // Saves a screenshot to --out (default: $TMPDIR/diffraction-spikes-smoke).
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -79,7 +83,7 @@ try {
       }
     };
   });
-  await page.goto('http://localhost:4179/');
+  await page.goto('http://localhost:4179/#telescope');
   await page.evaluate(() => document.querySelector('.controls')?.scrollIntoView({ block: 'start' }));
   const count = () => page.textContent('#spike-count');
 
@@ -219,9 +223,9 @@ try {
     check((await camCount()) === n, `f/${stop} shows ${n} spikes`);
     check(done, `f/${stop} computes a new image`);
   }
-  check((await page.locator('.iris-editor .edge').count()) === 12, 'the iris draws 12 straight edges at f/1.8');
-  check((await page.locator('.iris-editor .ring-pin').count()) === 6 && (await page.locator('.iris-editor .fixed-pin').count()) === 6, 'the iris draws its 6 ring pins and 6 fixed pins');
-  const ringAt = () => page.getAttribute('.iris-editor .ring', 'transform');
+  check((await page.locator('#iris-host .iris-editor .edge').count()) === 12, 'the iris draws 12 straight edges at f/1.8');
+  check((await page.locator('#iris-host .iris-editor .ring-pin').count()) === 6 && (await page.locator('#iris-host .iris-editor .fixed-pin').count()) === 6, 'the iris draws its 6 ring pins and 6 fixed pins');
+  const ringAt = () => page.getAttribute('#iris-host .iris-editor .ring', 'transform');
   const ring18 = await ringAt();
   await page.click('[data-stop="4"]');
   check((await ringAt()) !== ring18, `closing the iris turns the ring (${ring18} → ${await ringAt()})`);
@@ -230,8 +234,8 @@ try {
   await page.keyboard.press('ArrowRight');
   check((await fValue()) !== 'f/1.80', `an arrow key steps the f-number (f/1.80 → ${await fValue()})`);
   await page.click('[data-stop="1.8"]');
-  await page.locator('.iris-editor').scrollIntoViewIfNeeded();
-  const ib = await page.locator('.iris-editor').boundingBox();
+  await page.locator('#iris-host .iris-editor').scrollIntoViewIfNeeded();
+  const ib = await page.locator('#iris-host .iris-editor').boundingBox();
   const icx = ib.x + ib.width / 2;
   const icy = ib.y + ib.height / 2;
   await page.mouse.move(icx + ib.width * 0.3, icy);
@@ -270,8 +274,8 @@ try {
     const done = await recomputes(() => page.locator('#blade-count').fill(n));
     check(done && (await camCount()) === spikes, `${n} straight blades make ${spikes} spikes`);
   }
-  check((await page.locator('.iris-editor .blade').count()) === 9 && (await page.locator('.iris-editor .fixed-pin').count()) === 9, 'the iris draws 9 blades and their 9 pivots');
-  check((await page.locator('.iris-editor .edge').count()) === 9, 'the iris draws the opening’s 9 edges');
+  check((await page.locator('#iris-host .iris-editor .blade').count()) === 9 && (await page.locator('#iris-host .iris-editor .fixed-pin').count()) === 9, 'the iris draws 9 blades and their 9 pivots');
+  check((await page.locator('#iris-host .iris-editor .edge').count()) === 9, 'the iris draws the opening’s 9 edges');
   check(await recomputes(() => page.click('[data-blade-edges=curved]')), 'curved blades compute a new image');
   await page.click('[data-stop="2.8"]');
   check((await camCount()) === '0', '9 curved blades at f/2.8 make a glow, not spikes');
@@ -294,7 +298,7 @@ try {
   await page.focus('#tab-camera');
   await page.keyboard.press('ArrowLeft');
   check((await page.locator('#tab-telescope').getAttribute('aria-selected')) === 'true' && (await page.isVisible('#panel-telescope')), 'ArrowLeft moves to the telescope tab');
-  check(!/#camera/.test(page.url()), 'the telescope tab clears the hash');
+  check(/#telescope$/.test(page.url()), 'the telescope tab sets its hash');
   check((await count()) === '6' && (await page.isVisible('#view-3d')), 'the telescope tab keeps its state (Keck, 6) and the 3D view');
   const page2 = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   page2.on('pageerror', (e) => errors.push(e.message));
@@ -315,6 +319,11 @@ try {
   const s0 = Number(await wave('steps'));
   await page.waitForTimeout(1500);
   check(Number(await wave('steps')) > s0, 'the ripple tank is running');
+  check(
+    (await page.getAttribute('[data-wave-preset=strut]', 'aria-pressed')) === 'true' && (await wave('shapes')) === '1' && (await page.isVisible('#wave-param-tube')),
+    'the tank opens on the Strut preset: one round tube, with a tube-width slider',
+  );
+  await page.click('[data-wave-preset=slit]');
   await page.click('#wave-ref');
   await page.waitForFunction(() => document.getElementById('wave-stage').dataset.settled === 'true', null, { timeout: 240000 });
   const rms = Number(await wave('refRms'));
@@ -338,8 +347,8 @@ try {
   await page.$eval('#wave-param-gap', (el) => { el.value = '40'; el.dispatchEvent(new Event('input', { bubbles: true })); });
   await page.waitForTimeout(300);
   check((await page.locator('.wave-graph-svg .measured.settling').count()) === 1 && (await wave('settled')) === 'false', 'a new slit width resets the measurement');
-  await page.click('[data-wave-preset=circle]');
-  check((await wave('shapes')) === '1' && (await page.isVisible('#wave-param-radius')), 'the Circle preset loads one circle with a radius slider');
+  await page.click('[data-wave-preset=strut]');
+  check((await wave('shapes')) === '1' && (await page.isVisible('#wave-param-tube')), 'the Strut preset loads one circle with a tube-width slider');
   await page.locator('#wave-field-box').scrollIntoViewIfNeeded();
   const box = await page.locator('#wave-field-box').boundingBox();
   // The circle sits 30% across, on the centre line.
@@ -347,7 +356,7 @@ try {
   await page.mouse.down();
   await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.4, { steps: 5 });
   await page.mouse.up();
-  check((await page.isVisible('#wave-edited')) && (await page.locator('[data-wave-preset=circle]').getAttribute('aria-pressed')) === 'false', 'dragging the circle moves it and marks the preset edited');
+  check((await page.isVisible('#wave-edited')) && (await page.locator('[data-wave-preset=strut]').getAttribute('aria-pressed')) === 'false', 'dragging the circle moves it and marks the preset edited');
   check((await page.textContent('#wave-selected')).includes('circle'), 'the dragged circle is selected');
   const label0 = await page.textContent('.screen-label');
   await page.focus('.screen-line');
@@ -480,13 +489,76 @@ try {
   await page5.goto('http://localhost:4179/#roman');
   check((await page5.isVisible('#panel-roman')) && (await page5.isVisible('#roman-scene-box')), 'loading #roman opens the Roman tab');
   await page5.close();
+
+  // ---------------------------------------------------------------- Article tab
+  const art = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  art.on('pageerror', (e) => errors.push(e.message));
+  art.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
+  await art.goto('http://localhost:4179/');
+  check(
+    (await art.locator('#tab-article').getAttribute('aria-selected')) === 'true' && (await art.isVisible('#panel-article')) && !(await art.isVisible('#views')),
+    'no hash opens the Article tab, without the sensor views',
+  );
+  const inArticle = (id) => art.evaluate((i) => document.getElementById(i)?.closest('.tab-panel')?.id, id);
+  check(
+    (await inArticle('strut-views')) === 'panel-article' && (await inArticle('wave-views')) === 'panel-article' && (await inArticle('wave-controls')) === 'panel-article',
+    'the One strut and Diffraction sections are in the article',
+  );
+  check((await art.locator('.af-placeholder').count()) === 0, 'every photo is in place (no placeholders)');
+  await art.evaluate(() => Promise.all([...document.querySelectorAll('#panel-article img')].map((i) => { i.loading = 'eager'; return i.decode().catch(() => {}); })));
+  check(
+    await art.evaluate(() => [...document.querySelectorAll('#panel-article img')].every((i) => i.naturalWidth > 0)) && (await art.locator('#panel-article img').count()) === 7,
+    'the article’s 7 photos load',
+  );
+
+  const roman = art.locator('[data-figure=build-roman]');
+  await roman.scrollIntoViewIfNeeded();
+  for (let i = 0; i < 6; i++) await roman.locator('button[aria-label="Add the next strut"]').click();
+  check(/^6 of 6 struts · 12 spikes$/.test(await roman.locator('.af-readout').textContent()), 'Roman’s six struts make 12 spikes');
+  check((await roman.locator('button.btn-primary').textContent()) === 'Play', 'stepping by hand pauses the playback');
+  await art.waitForFunction(() => !document.querySelector('[data-figure=build-roman] .af-star-status')?.textContent, null, { timeout: 30000 }).catch(() => {});
+  check((await roman.locator('.af-star-status').textContent()) === '', 'the Roman star is computed');
+  const hubble = art.locator('[data-figure=build-hubble]');
+  await hubble.scrollIntoViewIfNeeded();
+  await hubble.locator('input[type=range]').fill('3');
+  check(/^3 of 4 struts · 4 spikes$/.test(await hubble.locator('.af-readout').textContent()) && /parallel to strut 1/.test(await hubble.locator('.af-note').textContent()), 'Hubble’s third strut is parallel to its first: still 4 spikes');
+
+  const mirrors = art.locator('[data-figure=mirrors]');
+  await mirrors.scrollIntoViewIfNeeded();
+  check((await mirrors.locator('.af-readout').textContent()) === '6 spikes', 'the mirror figure opens on JWST (6 spikes)');
+  await mirrors.locator('button', { hasText: 'Square' }).click();
+  check((await mirrors.locator('.af-readout').textContent()) === '4 spikes', 'a square mirror makes 4 spikes');
+  await mirrors.locator('button', { hasText: 'Circle' }).click();
+  check((await mirrors.locator('.af-readout').textContent()) === 'No spikes', 'a round mirror makes none');
+
+  const irisFig = art.locator('[data-figure=iris]');
+  await irisFig.scrollIntoViewIfNeeded();
+  check(/f\/1\.80 · 12 spikes/.test(await irisFig.locator('.af-readout').textContent()), 'the iPhone iris figure opens at f/1.8 with 12 spikes');
+  await irisFig.locator('button', { hasText: 'f/4' }).click();
+  check(/f\/4\.00 · 6 spikes/.test(await irisFig.locator('.af-readout').textContent()), 'at f/4 it has 6');
+  check((await art.locator('[data-figure=blade] svg .af-blade-edge').count()) === 2, 'the blade drawing marks its two straight segments');
+  await art.waitForTimeout(2000);
+  await art.screenshot({ path: join(outDir, 'article.png'), fullPage: true });
+
+  await art.click('#panel-article a[data-goto-tab=diffraction]');
+  check(
+    (await art.isVisible('#panel-diffraction')) && (await inArticle('wave-views')) === 'panel-diffraction' && (await inArticle('strut-views')) === 'panel-strut',
+    'opening another tab moves the sections back to their own tabs',
+  );
+  check(/#diffraction$/.test(art.url()), 'the article’s link opens the Diffraction tab');
+  await art.click('#tab-article');
+  check((await inArticle('wave-views')) === 'panel-article' && art.url().endsWith('/'), 'back on the article, the sections return and the hash clears');
+  await art.close();
+
   check(errors.length === 0, `no console or page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`);
 } finally {
   await browser.close();
   await new Promise((r) => server.httpServer.close(r));
 }
 
-console.log(`screenshots: ${['page', 'camera', 'lens', 'diffraction', 'strut', 'roman'].map((n) => join(outDir, `${n}.png`)).join(', ')}`);
+console.log(`screenshots: ${['page', 'camera', 'lens', 'diffraction', 'strut', 'roman', 'article'].map((n) => join(outDir, `${n}.png`)).join(', ')}`);
 if (failures.length) {
   console.error(`${failures.length} check(s) failed`);
   process.exit(1);
