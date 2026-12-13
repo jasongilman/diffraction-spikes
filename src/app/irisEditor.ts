@@ -14,6 +14,7 @@
  * with them. Keyboard users have the f-number slider beside it.
  */
 import type { Iris, Pt } from '../physics/iris';
+import { grabHandleParts } from './grabHandle';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const PIN_R = 0.055;
@@ -68,8 +69,7 @@ export class IrisEditor {
   private drag: { pointerId: number; r0: number; rEq0: number } | null = null;
   private readonly handleLayer: SVGGElement;
   /**
-   * Draw a round grab handle on each blade, near the opening, with grip lines across the way it
-   * moves; they pulse gently (CSS, .af-grab-hint) until the first drag. The whole diagram drags.
+   * Draw a round grab handle on each blade, near the opening, with an arrow the way it moves; they pulse gently (CSS, .af-grab-hint) until the first drag. The whole diagram drags.
    */
   showHandles = false;
 
@@ -216,13 +216,9 @@ export class IrisEditor {
         }
         if (start < 0 || end - start < 2 * HANDLE_R) continue;
         const r = start + Math.min(HANDLE_IN, (end - start) / 2);
-        // SVG y is down: the handle's local x points outward, so its grip lines (along local y) run across the drag.
+        // SVG y is down: the handle's local x points outward, the way its arrow (and the drag) runs.
         const g = svg('g', { class: 'af-handle', transform: `translate(${r * Math.cos(θ)} ${-r * Math.sin(θ)}) rotate(${(-θ * 180) / Math.PI})` });
-        g.append(
-          svg('circle', { r: HANDLE_R }),
-          svg('line', { x1: -0.026, y1: -0.052, x2: -0.026, y2: 0.052 }),
-          svg('line', { x1: 0.026, y1: -0.052, x2: 0.026, y2: 0.052 }),
-        );
+        g.append(...grabHandleParts(HANDLE_R, 'x'));
         handles.push(g);
         return;
       }

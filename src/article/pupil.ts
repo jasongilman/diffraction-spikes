@@ -8,6 +8,7 @@ import type { Strut, TelescopeConfig } from '../config/types';
 import { apertureOutlines } from '../physics/aperture';
 import { rimPoint } from '../app/strutEditor';
 import { svgEl } from './dom';
+import { grabHandleParts } from '../app/grabHandle';
 
 /** Struts thinner than this (units of R) are drawn this wide, so they stay visible. */
 const MIN_DRAWN = 0.018;
@@ -79,12 +80,8 @@ export class PupilDrawing {
         ? config.struts.map((s, i) => {
             const p = handlePoint(s);
             const h = svgEl('g', { class: i === highlight ? 'af-handle af-handle-new' : 'af-handle', transform: `translate(${p.x} ${p.y}) rotate(${s.angle})` });
-            // A knob with two grip lines along the strut.
-            h.append(
-              svgEl('circle', { r: HANDLE_R }),
-              svgEl('line', { x1: -0.035, y1: -0.018, x2: 0.035, y2: -0.018 }),
-              svgEl('line', { x1: -0.035, y1: 0.018, x2: 0.035, y2: 0.018 }),
-            );
+            // Its arrow runs across the strut, the way the handle moves as the strut turns.
+            h.append(...grabHandleParts(HANDLE_R, 'y'));
             return h;
           })
         : []),
