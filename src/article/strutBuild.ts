@@ -13,7 +13,7 @@ import { spikeDirections } from '../physics/spikes';
 import { rimPoint } from '../app/strutEditor';
 import { ARTICLE_PSF_OPTIONS, ReplacedError, psfQueue } from './psfQueue';
 import { StarView } from './starView';
-import { PupilDrawing, PUPIL_HALF } from './pupil';
+import { HANDLE_R, PupilDrawing, PUPIL_HALF, handlePoint } from './pupil';
 import { button, el, watchOnScreen } from './dom';
 
 export interface StrutBuildOptions {
@@ -70,6 +70,8 @@ export class StrutBuildFigure {
   private readonly readout: HTMLElement;
   private readonly note: HTMLElement;
   private readonly resetBtn: HTMLButtonElement;
+  private readonly wrap: HTMLDivElement;
+  private readonly grabs: HTMLDivElement;
 
   constructor(opts: StrutBuildOptions) {
     this.base = PRESETS[opts.preset].config;
@@ -103,7 +105,12 @@ export class StrutBuildFigure {
     this.star = new StarView({ label: `A star through ${opts.name}` });
     const views = el('div', 'af-pair');
     const left = el('figure', 'af-panel');
-    left.append(this.pupil.element, el('figcaption', '', 'The opening, as the star sees it. Drag a strut to turn it.'));
+    // The drawing, with an invisible grab target over each strut's handle: HTML, because browsers
+    // honour touch-action (no scrolling from a finger that lands there) on HTML elements but not on SVG shapes.
+    this.wrap = el('div', 'af-pupil-wrap');
+    this.grabs = el('div', 'af-grabs');
+    this.wrap.append(this.pupil.element, this.grabs);
+    left.append(this.wrap, el('figcaption', '', 'The opening, as the star sees it. Drag a strut by its handle to turn it.'));
     const right = el('figure', 'af-panel');
     right.append(this.star.element, el('figcaption', '', 'The star it makes'));
     views.append(left, right);
@@ -112,23 +119,16 @@ export class StrutBuildFigure {
     this.note.setAttribute('aria-live', 'polite');
     this.element.append(controls, views, this.note);
 
+    this.pupil.showHandles = true;
     const svg = this.pupil.element;
-    svg.classList.add('af-pupil-drag');
+    // The handles pulse gently until the reader first turns a strut.
+    svg.classList.add('af-pupil-drag', 'af-pupil-hint');
     svg.tabIndex = 0;
-    svg.addEventListener('pointerdown', this.onPointerDown);
-    svg.addEventListener('pointermove', this.onPointerMove);
-    svg.addEventListener('pointerup', this.onPointerUp);
-    svg.addEventListener('pointercancel', this.onPointerUp);
+    this.wrap.addEventListener('pointerdown', this.onPointerDown);
+    this.wrap.addEventListener('pointermove', this.onPointerMove);
+    this.wrap.addEventListener('pointerup', this.onPointerUp);
+    this.wrap.addEventListener('pointercancel', this.onPointerUp);
     svg.addEventListener('keydown', this.onKey);
-    // Touch: a finger on a strut turns it; anywhere else in the drawing it scrolls the page as usual.
-    svg.addEventListener(
-      'touchstart',
-      (e) => {
-        const t = e.touches[0];
-        if (e.touches.length === 1 && t && this.strutAt(this.pupilPoint(t)) !== null) e.preventDefault();
-      },
-      { passive: false },
-    );
 
     watchOnScreen(this.element, (v) => {
       if (v) this.prefetch();
@@ -186,6 +186,7 @@ export class StrutBuildFigure {
       }
     }
     this.struts[i] = { ...this.struts[i], angle: normalizeAngle(a) };
+    this.pupil.element.classList.remove('af-pupil-hint');
     this.active = i;
     this.render();
   }
@@ -213,6 +214,7 @@ export class StrutBuildFigure {
     const turned = this.movedIn(k);
     const hi = this.highlight;
     this.pupil.render(config, hi);
+    this.placeGrabs(config);
     this.renderControls(config, moved);
     const spikes = 2 * spikeDirections(config).length;
     this.pupil.label = `${this.name}'s opening with ${plural(k, 'strut')} of ${this.original.length}${k ? '. Drag a strut, or use the arrow keys, to turn it' : ''}`;
@@ -248,6 +250,18 @@ export class StrutBuildFigure {
         this.star.setStatus('Could not compute the star');
       },
     );
+  }
+
+  /** One grab target per strut on show, over its handle. */
+  private placeGrabs(config: TelescopeConfig): void {
+    while (this.grabs.children.length > config.struts.length) this.grabs.lastElementChild!.remove();
+    while (this.grabs.children.length < config.struts.length) this.grabs.append(el('div', 'af-grab'));
+    config.struts.forEach((s, i) => {
+      const h = handlePoint(s);
+      const g = this.grabs.children[i] as HTMLElement;
+      g.style.left = `${((h.x + PUPIL_HALF) / (2 * PUPIL_HALF)) * 100}%`;
+      g.style.top = `${((PUPIL_HALF - h.y) / (2 * PUPIL_HALF)) * 100}%`;
+    });
   }
 
   private renderControls(config: TelescopeConfig, moved: boolean): void {
@@ -298,7 +312,9 @@ export class StrutBuildFigure {
       const s = this.struts[i];
       const t = (s.angle * Math.PI) / 180;
       const foot = { x: -s.offset * Math.sin(t), y: s.offset * Math.cos(t) };
-      const d = segmentDistance(p, foot, rimPoint(s));
+      const h = handlePoint(s);
+      // The handle counts as part of the strut, with a little extra room around it for a finger.
+      const d = Math.min(segmentDistance(p, foot, rimPoint(s)), Math.max(0, Math.hypot(p.x - h.x, p.y - h.y) - HANDLE_R));
       if (d < Math.max(GRAB, s.width / 2 + 0.04) && d < bestD) {
         bestD = d;
         best = i;
@@ -312,7 +328,7 @@ export class StrutBuildFigure {
     const i = this.strutAt(p);
     if (i === null) return;
     this.drag = { index: i, pointerId: e.pointerId, startPointer: (Math.atan2(p.y, p.x) * 180) / Math.PI, startAngle: this.struts[i].angle };
-    this.pupil.element.setPointerCapture?.(e.pointerId);
+    this.wrap.setPointerCapture?.(e.pointerId);
     this.pupil.element.classList.add('dragging');
     this.active = i;
     this.render();
@@ -334,7 +350,7 @@ export class StrutBuildFigure {
   private readonly onPointerUp = (e: PointerEvent): void => {
     if (!this.drag || e.pointerId !== this.drag.pointerId) return;
     this.drag = null;
-    this.pupil.element.releasePointerCapture?.(e.pointerId);
+    this.wrap.releasePointerCapture?.(e.pointerId);
     this.pupil.element.classList.remove('dragging');
     this.render();
   };

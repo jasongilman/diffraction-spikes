@@ -555,6 +555,11 @@ try {
   );
   for (let i = 0; i < 6; i++) await roman.locator('button[aria-label="Add the next strut"]').click();
   check(/^6 of 6 struts · 12 spikes$/.test(await roman.locator('.af-readout').textContent()), 'Roman’s six struts make 12 spikes');
+  check(
+    (await roman.locator('.af-handle').count()) === 6 &&
+      (await roman.evaluate((r) => [...r.querySelectorAll('.af-grab')].map((g) => getComputedStyle(g).touchAction)).then((t) => t.length === 6 && t.every((v) => v === 'none'))),
+    'each strut has a handle, with a grab target that stops a finger scrolling the page',
+  );
   // Drag strut 1 round the centre until it is nearly parallel to strut 2: it snaps, and their spikes overlap.
   const pupilInfo = await roman.evaluate((r) => {
     const svg = r.querySelector('svg.af-pupil');
