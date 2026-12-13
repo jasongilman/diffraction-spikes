@@ -506,6 +506,11 @@ try {
     (await inArticle('strut-views')) === 'panel-article' && (await inArticle('wave-views')) === 'panel-article' && (await inArticle('wave-controls')) === 'panel-article',
     'the One strut and Diffraction sections are in the article',
   );
+  const artScene = art.locator('#strut-scene-box');
+  await artScene.scrollIntoViewIfNeeded();
+  const artShot0 = await artScene.screenshot();
+  await art.waitForTimeout(400);
+  check(!artShot0.equals(await artScene.screenshot()), 'the One strut 3D scene runs in the article');
   check((await art.locator('.af-placeholder').count()) === 0, 'every photo is in place (no placeholders)');
   await art.evaluate(() => Promise.all([...document.querySelectorAll('#panel-article img')].map((i) => { i.loading = 'eager'; return i.decode().catch(() => {}); })));
   check(

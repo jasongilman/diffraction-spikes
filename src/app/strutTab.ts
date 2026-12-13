@@ -211,7 +211,8 @@ export class StrutTab {
       this.renderControls();
     });
 
-    watchVisibility($('strut-views'), (v) => {
+    // Watch the 3D view itself: in the article its section has no box of its own (display: contents).
+    watchVisibility($('strut-scene-box'), (v) => {
       this.onScreen = v;
       this.updateRunning();
     });
