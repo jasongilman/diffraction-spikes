@@ -39,20 +39,60 @@ function blockedFraction(iv: [number, number][], a: number, b: number): number {
 }
 
 /**
- * Intensity at `rows` evenly spaced heights across the visible field (row k
- * at y = (k + 0.5)/rows − 0.5), relative to the unobstructed wave, on a
- * screen at x = screenX, for wavelength `lambda`.
+ * Carry a field sampled across a window `window` tall (n = re.length points)
+ * a distance L along x, in place: each plane-wave component advances by
+ * exp(i·kx·L), kx = √(k² − ky²), and decays where ky > k.
  */
-export function shadowReference(shapes: readonly Shape[], lambda: number, screenX: number, rows: number): Float64Array {
-  const out = new Float64Array(rows);
-  const ext = xExtent(shapes);
-  if (!ext) return out.fill(1);
-  const L = Math.max(screenX - ext[1], 0);
-  const iv = blockedIntervals(shapes);
+export function angularPropagate(re: Float64Array, im: Float64Array, k: number, L: number, window: number): void {
+  const n = re.length;
+  fft1d(re, im, false);
+  for (let m = 0; m < n; m++) {
+    const ky = (2 * Math.PI * (m < n / 2 ? m : m - n)) / window;
+    const s = k * k - ky * ky;
+    let pr: number;
+    let pi: number;
+    if (s >= 0) {
+      const ph = Math.sqrt(s) * L;
+      pr = Math.cos(ph);
+      pi = Math.sin(ph);
+    } else {
+      pr = Math.exp(-Math.sqrt(-s) * L);
+      pi = 0;
+    }
+    const a = re[m];
+    const b = im[m];
+    re[m] = a * pr - b * pi;
+    im[m] = a * pi + b * pr;
+  }
+  fft1d(re, im, true);
+}
 
-  const step = Math.min(lambda / 8, 1 / rows);
+/** A field sampled at y = −half + (m + 0.5)·d, m = 0..n−1. */
+export interface SampledField {
+  re: Float64Array;
+  im: Float64Array;
+  d: number;
+  n: number;
+  half: number;
+}
+
+/** Number of samples for a step: a power of two from 1024 up to MAX_N, covering the window. */
+export function samplesFor(window: number, step: number): number {
   let n = 1024;
-  while (n < WINDOW / step && n < MAX_N) n *= 2;
+  while (n < window / step && n < MAX_N) n *= 2;
+  return n;
+}
+
+/**
+ * The plane wave just past the shapes treated as one flat cut-out (see the
+ * top of this file), carried from their right-hand edge to x = toX, on a
+ * window WINDOW tall sampled about every `step`. Wavenumber k per tank unit.
+ */
+export function thinScreenField(shapes: readonly Shape[], k: number, toX: number, step: number): SampledField {
+  const ext = xExtent(shapes);
+  const L = ext ? Math.max(toX - ext[1], 0) : 0;
+  const iv = blockedIntervals(shapes);
+  const n = samplesFor(WINDOW, step);
   const d = WINDOW / n;
   const half = WINDOW / 2;
 
@@ -77,37 +117,32 @@ export function shadowReference(shapes: readonly Shape[], lambda: number, screen
     }
     re[m] = t;
   }
+  angularPropagate(re, im, k, L, WINDOW);
+  return { re, im, d, n, half };
+}
 
-  fft1d(re, im, false);
-  const k = (2 * Math.PI) / lambda;
-  for (let m = 0; m < n; m++) {
-    const ky = (2 * Math.PI * (m < n / 2 ? m : m - n)) / WINDOW;
-    const s = k * k - ky * ky;
-    let pr: number;
-    let pi: number;
-    if (s >= 0) {
-      const ph = Math.sqrt(s) * L;
-      pr = Math.cos(ph);
-      pi = Math.sin(ph);
-    } else {
-      pr = Math.exp(-Math.sqrt(-s) * L);
-      pi = 0;
-    }
-    const a = re[m];
-    const b = im[m];
-    re[m] = a * pr - b * pi;
-    im[m] = a * pi + b * pr;
-  }
-  fft1d(re, im, true);
-
+/** |field|² at `rows` evenly spaced heights across the visible field (row k at y = (k + 0.5)/rows − 0.5). */
+export function intensityRows(f: SampledField, rows: number, out = new Float64Array(rows)): Float64Array {
   for (let r = 0; r < rows; r++) {
     const y = (r + 0.5) / rows - 0.5;
-    const pos = (y + half) / d - 0.5;
+    const pos = (y + f.half) / f.d - 0.5;
     const m0 = Math.floor(pos);
-    const f = pos - m0;
-    const i0 = re[m0] ** 2 + im[m0] ** 2;
-    const i1 = re[m0 + 1] ** 2 + im[m0 + 1] ** 2;
-    out[r] = i0 * (1 - f) + i1 * f;
+    const t = pos - m0;
+    const i0 = f.re[m0] ** 2 + f.im[m0] ** 2;
+    const i1 = f.re[m0 + 1] ** 2 + f.im[m0 + 1] ** 2;
+    out[r] = i0 * (1 - t) + i1 * t;
   }
   return out;
+}
+
+/**
+ * Intensity at `rows` evenly spaced heights across the visible field (row k
+ * at y = (k + 0.5)/rows − 0.5), relative to the unobstructed wave, on a
+ * screen at x = screenX, for wavelength `lambda`.
+ */
+export function shadowReference(shapes: readonly Shape[], lambda: number, screenX: number, rows: number): Float64Array {
+  const out = new Float64Array(rows);
+  if (!xExtent(shapes)) return out.fill(1);
+  const step = Math.min(lambda / 8, 1 / rows);
+  return intensityRows(thinScreenField(shapes, (2 * Math.PI) / lambda, screenX, step), rows, out);
 }

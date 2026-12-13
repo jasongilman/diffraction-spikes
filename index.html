@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>How the iPhone 18 Pro camera is similar to the Roman Space Telescope</title>
-  <meta name="claude:search" content="An interactive explainer of diffraction spikes in six tabs. Article: a blog post on why the Roman Space Telescope's stars and an iPhone 18 Pro photo of the sun both have 12 spikes, with the simulations in line. Telescopes: drag struts around a mirror and watch a star's spikes build up photon by photon. Camera: close a phone or lens iris and see its star change. Diffraction: a ripple tank where waves pass slits, edges and circles, with a screen graph of the light. One strut: a 3D walkthrough of how a single strut spreads starlight into a fan that becomes a spike. Roman model: NASA's 3D model of the Roman Space Telescope, with parts to hide and its struts compared with the Telescopes tab." />
+  <meta name="claude:search" content="An interactive explainer of diffraction spikes in six tabs. Article: a blog post on why the Roman Space Telescope's stars and an iPhone 18 Pro photo of the sun both have 12 spikes, with the simulations in line. Telescopes: drag struts around a mirror and watch a star's spikes build up photon by photon. Camera: close a phone or lens iris and see its star change. Diffraction: a ripple tank where waves pass slits, edges and circles, with a screen graph of the light, and a lens that focuses it into a star with its spike. One strut: a 3D walkthrough of how a single strut spreads starlight into a fan that becomes a spike. Roman model: NASA's 3D model of the Roman Space Telescope, with parts to hide and its struts compared with the Telescopes tab." />
   <meta name="description" content="An interactive explainer of how a telescope's spider vanes and mirror shape, and a camera's iris, produce diffraction spikes, with a ripple tank showing how waves diffract around obstructions." />
   <link rel="stylesheet" href="/src/app/styles.css" />
   <script>
@@ -615,10 +615,15 @@
         tab. The edges of a camera’s iris blades do the same on the
         <a href="#camera" data-goto-tab="camera">Camera</a> tab.
       </p>
+      <p>
+        Turn on the <strong>Lens</strong> to focus the waves as a telescope does: the straight wave
+        becomes a dot (the star), and the strut’s spread light becomes a faint line through it (the
+        spike).
+      </p>
     </section>
 
     <section class="card wave-controls" id="wave-controls" aria-labelledby="wave-controls-title">
-      <h2 id="wave-controls-title" class="vh">Obstructions, wavelength and playback</h2>
+      <h2 id="wave-controls-title" class="vh">Obstructions, wavelength, lens and playback</h2>
       <div class="control-group">
         <div class="group-head">
           <h3 id="wave-presets-title">Preset</h3>
@@ -676,6 +681,40 @@
           <input type="range" id="wave-lambda" min="0" max="200" step="1" />
           <output id="wave-lambda-value" for="wave-lambda"></output>
         </div>
+        <div class="group-head wave-lens-head">
+          <h3 id="wave-lens-title">Lens</h3>
+          <button type="button" class="help-btn" aria-expanded="false" aria-controls="wave-lens-help" aria-label="About the lens">?</button>
+        </div>
+        <div class="help" id="wave-lens-help" hidden>
+          <p>
+            A telescope bends all the light from a star to one point. Turn on the lens to do that in
+            the tank: straight waves leave its curved back face bent toward one point, the focus,
+            and the screen moves there. With nothing in the way the screen shows one bright dot: the
+            star.
+          </p>
+          <p>
+            The light the strut spreads sideways comes in slightly tilted, and the lens sends tilted
+            light to the side of the dot, further out the more it is tilted. So it lands as a faint
+            line up and down the screen through the dot: the strut’s spike, seen from the side. It
+            runs at right angles to the strut. Turn on <strong>Log scale</strong> to see it. A
+            thinner strut spreads its light wider, so its spike is longer and fainter.
+          </p>
+          <p>
+            The lens is glass that slows the waves (they get shorter inside it) without reflecting
+            them; the hatched bars above and below it are stops that let in only as much light as the
+            lens is wide, like a telescope’s tube. Even with no strut, the edges of the stops give
+            the dot faint wings of their own: compare the Strut with Open to see what the strut adds.
+          </p>
+        </div>
+        <div class="btn-group" role="group" aria-labelledby="wave-lens-title">
+          <button type="button" class="btn" id="wave-lens" aria-pressed="false">Lens</button>
+        </div>
+        <div class="f-control" id="wave-focal-control" hidden>
+          <label for="wave-focal">Focal length</label>
+          <input type="range" id="wave-focal" min="0" max="200" step="1" />
+          <output id="wave-focal-value" for="wave-focal"></output>
+        </div>
+        <p class="wave-selected" id="wave-lens-note" aria-live="polite" hidden></p>
       </div>
       <div class="control-group">
         <div class="group-head">
@@ -725,7 +764,7 @@
           <p>
             The graph is the light on the screen, averaged over the last four wave periods, as a
             share of what an unobstructed wave would give (the line at 1). It is faded while the
-            waves settle after a change. <strong>Log scale</strong> shows the faint fringes. <strong>Pin
+            waves settle after a change. <strong>Log scale</strong> shows the faint fringes (with the lens on, in the glowing strip too). <strong>Pin
             curve</strong> keeps the current curve on the graph (up to three) so you can compare it
             after a change, such as a different radius.
           </p>
@@ -743,6 +782,14 @@
             pattern in textbooks, and the one a telescope focuses into a star’s image. The Fresnel
             number a²/(λL), for an opening or obstacle of size a at distance L, says which: above 1
             near, below 0.1 far. Drag the screen to see the change.
+          </p>
+          <p>
+            With the lens on, the reference is the <strong>focal-plane reference</strong>: what an
+            ideal lens of the same opening makes of the light that gets past the obstructions
+            (treated as flat cut-outs at the lens). The curve’s peak is many times 1, because the
+            lens gathers the light of its whole opening into the dot. At long wavelengths the dot is
+            a touch brighter just in front of the focal plane than on it; the reference shows that
+            too.
           </p>
         </div>
         <p class="wave-readout" id="wave-readout" aria-live="polite"></p>
@@ -1023,7 +1070,10 @@
       layers around the field so waves leave it cleanly. The obstructions absorb the waves (a
       matched absorber, which reflects about 6% of a wave that hits it head-on). The shadow-only
       reference is the Rayleigh–Sommerfeld (angular spectrum) solution for a flat screen with the
-      obstructions’ outline.
+      obstructions’ outline. The lens is glass of index 1.5 matched to the surroundings, so it
+      reflects almost nothing, with a flat front and a hyperbolic back face, which brings a straight
+      wave to a point without aberration. With the lens on, the reference propagates the lens’s exit
+      wave (angular spectrum, rays traced through the exact lens shape) to the screen.
     </p>
     <p id="footer-strut" hidden>
       The 3D view uses a lens where a real telescope uses mirrors: both send each direction of light

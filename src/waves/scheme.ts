@@ -18,6 +18,16 @@
  * absorbed instead of reflected. Damping applies to the total field, which
  * gives the scattered field a source -σ·(incident) inside obstructions.
  *
+ * Glass: an impedance-matched material with ρ = n and κ = 1/n, so waves run
+ * at 1/n inside it and its wave impedance is still 1: a wave crossing its
+ * surface head-on is not reflected. It is stored per cell as the excess
+ * e = n − 1 (0 = no glass), antialiased like the obstructions. The scattered
+ * field's update is the material's update of the scattered field plus the
+ * difference between the material's and free space's updates of the known
+ * incident field, so e = 0 is exactly the old scheme (the incident wave
+ * solves free space's scheme exactly). As for the obstructions' source, the
+ * incident ramp's own residual is dropped.
+ *
  * Grid layout: cells i = 0..nx-1, j = 0..ny-1, row j = 0 at the bottom. The
  * visible field is cells [pml, pml + width) × [pml, pml + height); outside it
  * are the PML layers. The outermost faces are rigid (v = 0), so a field that
@@ -66,6 +76,62 @@ export function discreteK(lambdaCells: number): number {
   const omega = (2 * Math.PI) / lambdaCells;
   const s = Math.sin((omega * COURANT) / 2) / COURANT;
   return 2 * Math.asin(Math.min(s, 1));
+}
+
+/**
+ * Index to store in glass so that its x-wavenumber on the grid is exactly
+ * nTarget · discreteK(λ): sin(kg/2) = n·sin(k0/2). Without this the grid's
+ * dispersion makes glass at 8 cells per λ act as n = 1.56 instead of 1.5.
+ */
+export function materialIndex(nTarget: number, lambdaCells: number): number {
+  if (nTarget === 1) return 1;
+  const h = discreteK(lambdaCells) / 2;
+  return Math.sin(nTarget * h) / Math.sin(h);
+}
+
+/**
+ * Free-space wavenumber (radians per cell) of the 2D scheme for a plane wave
+ * travelling at angle θ to x: sin²(k cosθ/2) + sin²(k sinθ/2) =
+ * (sin(πC/λ)/C)², by bisection on [0, π]. Equals discreteK(λ) at θ = 0.
+ */
+export function gridWavenumber(lambdaCells: number, theta: number): number {
+  const s = Math.sin((Math.PI * COURANT) / lambdaCells) / COURANT;
+  const s2 = s * s;
+  const c = Math.cos(theta);
+  const sn = Math.sin(theta);
+  let lo = 0;
+  let hi = Math.PI;
+  for (let it = 0; it < 60; it++) {
+    const m = (lo + hi) / 2;
+    const v = Math.sin((m * c) / 2) ** 2 + Math.sin((m * sn) / 2) ** 2;
+    if (v < s2) lo = m;
+    else hi = m;
+  }
+  return (lo + hi) / 2;
+}
+
+/**
+ * Smallest box [i0, j0, i1, j1] (inclusive) holding every nonzero cell of an
+ * nx × ny array, widened by one cell (faces next to glass see it), or the
+ * empty box [1, 1, 0, 0] if there is none.
+ */
+export function nonzeroBox(a: ArrayLike<number>, nx: number, ny: number): [number, number, number, number] {
+  let i0 = nx;
+  let j0 = ny;
+  let i1 = -1;
+  let j1 = -1;
+  for (let j = 0; j < ny; j++) {
+    for (let i = 0; i < nx; i++) {
+      if (a[j * nx + i] !== 0) {
+        if (i < i0) i0 = i;
+        if (i > i1) i1 = i;
+        if (j < j0) j0 = j;
+        if (j > j1) j1 = j;
+      }
+    }
+  }
+  if (i1 < 0) return [1, 1, 0, 0];
+  return [Math.max(i0 - 1, 0), Math.max(j0 - 1, 0), Math.min(i1 + 1, nx - 1), Math.min(j1 + 1, ny - 1)];
 }
 
 /** One incident plane wave: switched on at tOn, and off at tOff (Infinity: stays on). */

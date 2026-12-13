@@ -18,7 +18,9 @@
 // tabs; and that loading the page at #camera opens that tab. Then the
 // Diffraction tab: the URL hash, the ripple tank running, Pause and Step, the
 // default Strut preset (a round tube end-on), the single slit settling close to the shadow-only reference, preset
-// sliders, dragging a circle, moving the screen, the log scale, pinning a curve, and loading the page at #diffraction.
+// sliders, dragging a circle, moving the screen, the log scale, pinning a curve, the lens (the screen moves
+// to its focus, a bright dot on the axis near the focal-plane reference, the strut's spike either side of
+// it on the log scale, and back off), and loading the page at #diffraction.
 // Then the One strut tab: the URL hash, the 3D scene moving, the walkthrough, turning the strut (slider
 // and drag) without a recompute, the width slider recomputing, the camera buttons, the turn and tilt
 // sliders, Only the light the strut spreads, and loading #strut.
@@ -368,6 +370,90 @@ try {
   check((await page.getAttribute('#wave-log', 'aria-pressed')) === 'true' && d0 !== d1, 'Log scale redraws the graph');
   await page.click('#wave-pin');
   check((await page.textContent('#wave-legend')).includes('Pinned: circle r ='), 'Pin curve keeps the curve, labelled with the radius');
+  // The lens: the Strut preset (the dragged circle back on the axis), then focus it.
+  await page.click('[data-wave-preset=strut]');
+  const sx0 = Number(await wave('screenX'));
+  await page.click('#wave-lens');
+  check(
+    (await page.getAttribute('#wave-lens', 'aria-pressed')) === 'true' && (await wave('lens')) === 'on' && (await page.isVisible('#wave-focal')),
+    'the Lens button puts the lens in, with a focal-length slider',
+  );
+  check(
+    Math.abs(Number(await wave('screenX')) - Number(await wave('focusX'))) < 0.005 && /focus/.test(await page.textContent('.screen-label')),
+    'the screen moves to the lens’s focus',
+  );
+  check((await page.locator('.lens-glass').count()) === 1 && (await page.locator('.lens-stop').count()) === 2, 'the lens and its two stops are drawn');
+  check(/focal-plane reference/i.test(await page.textContent('#wave-legend')), 'with the lens, the reference is the focal-plane one');
+  const lensT0 = Date.now();
+  await page.waitForFunction(() => document.getElementById('wave-stage').dataset.settled === 'true', null, { timeout: 240000 });
+  const lensSettle = (Date.now() - lensT0) / 1000;
+  const onAxis = Number(await wave('axis'));
+  const lensRms = Number(await wave('refRms'));
+  check(onAxis > 3, `the lens focuses the waves to a bright dot on the axis (${onAxis}× the unobstructed light, settled in ${lensSettle.toFixed(0)} s)`);
+  const brightest = await page.evaluate(() => {
+    const p = document.querySelector('.wave-graph-svg .measured').getAttribute('d').split(/[ML]/).filter(Boolean).map((t) => t.split(',').map(Number));
+    let best = p[0];
+    for (const q of p) if (q[0] > best[0]) best = q;
+    return best[1] / document.querySelector('.wave-graph-svg').getBoundingClientRect().height;
+  });
+  check(Math.abs(brightest - 0.5) < 0.01, 'the focused dot is brightest at the centre of the screen');
+  check(lensRms > 0 && lensRms < 0.3, `the focused strut matches the focal-plane reference (RMS difference ${lensRms})`);
+  if ((await page.getAttribute('#wave-log', 'aria-pressed')) !== 'true') await page.click('#wave-log');
+  // Read the measured curve back off the log-scale graph: x runs over three decades below the graph's top.
+  const wings = await page.evaluate(() => {
+    const svg = document.querySelector('.wave-graph-svg');
+    const W = Number(svg.getAttribute('width'));
+    const H = Number(svg.getAttribute('height'));
+    const pts = document.querySelector('.wave-graph-svg .measured').getAttribute('d').split(/[ML]/).filter(Boolean).map((t) => t.split(',').map(Number));
+    const v = pts.map(([x, y]) => ({ y: 0.5 - y / H, v: 10 ** (3 * ((x - 4) / (W - 44) - 1)) }));
+    const top = Math.max(...v.map((p) => p.v));
+    const mean = (a, b, sign = 0) => {
+      const sel = v.filter((p) => Math.abs(p.y) >= a && Math.abs(p.y) <= b && (sign === 0 || Math.sign(p.y) === sign));
+      return sel.reduce((s, p) => s + p.v, 0) / sel.length / top;
+    };
+    return { near: mean(0.07, 0.13), far: mean(0.25, 0.42), up: mean(0.07, 0.13, 1), down: mean(0.07, 0.13, -1) };
+  });
+  check(
+    wings.near > 0.04 && wings.near > 8 * wings.far && wings.up / wings.down > 0.5 && wings.up / wings.down < 2,
+    `the strut’s spike shows either side of the dot on the log scale (near ${wings.near.toPrecision(2)}, far ${wings.far.toPrecision(2)} of the peak)`,
+  );
+  await page.locator('#wave-field-box').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: join(outDir, 'diffraction-lens.png'), fullPage: true });
+  check((await page.locator('.lens-focus-tick').count()) === 2, 'the focus is marked at the field’s edges, clear of the screen’s knob');
+  // The focal-length slider: the focus and the screen move together, and the dot comes back on the axis.
+  const f0 = await wave('lensF');
+  await page.focus('#wave-focal');
+  for (let k = 0; k < 20; k++) await page.keyboard.press('ArrowRight');
+  check(
+    (await wave('lensF')) !== f0 && Math.abs(Number(await wave('screenX')) - Number(await wave('focusX'))) < 0.005 && (await wave('settled')) === 'false',
+    'a longer focal length moves the focus, and the screen with it',
+  );
+  await page.waitForFunction(() => document.getElementById('wave-stage').dataset.settled === 'true', null, { timeout: 240000 });
+  const onAxisF = Number(await wave('axis'));
+  check(onAxisF > 3, `the longer lens focuses on the axis too (${onAxisF}× the unobstructed light)`);
+  // A new wavelength with the lens on: the glass is redrawn for it, and the dot stays on the axis.
+  await page.focus('#wave-lambda');
+  for (let k = 0; k < 15; k++) await page.keyboard.press('ArrowRight');
+  await page.waitForFunction(() => document.getElementById('wave-stage').dataset.settled === 'false', null, { timeout: 10000 });
+  await page.waitForFunction(() => document.getElementById('wave-stage').dataset.settled === 'true', null, { timeout: 240000 });
+  const onAxisL = Number(await wave('axis'));
+  check(onAxisL > 3 && Math.abs(Number(await wave('screenX')) - Number(await wave('focusX'))) < 0.005, `after a new wavelength the lens still focuses on the axis (${onAxisL}× the unobstructed light)`);
+  await page.click('#wave-lens');
+  check(
+    (await wave('lens')) === 'off' &&
+      Math.abs(Number(await wave('screenX')) - sx0) < 1e-3 &&
+      (await page.locator('.lens-glass').count()) === 0 &&
+      !(await page.isVisible('#wave-focal')),
+    'turning the lens off takes it out and puts the screen back',
+  );
+  check(/shadow-only reference/i.test(await page.textContent('#wave-legend')) && (await wave('settled')) === 'false', 'without the lens, the shadow-only reference returns and the curve settles again');
+  for (const id of ['double', 'grating']) {
+    await page.click(`[data-wave-preset=${id}]`);
+    check(
+      !(await page.isVisible('#wave-edited')) && (await page.locator(`[data-wave-preset=${id}]`).getAttribute('aria-pressed')) === 'true',
+      `the ${id} preset loads unedited`,
+    );
+  }
   await page.screenshot({ path: join(outDir, 'diffraction.png'), fullPage: true });
   const page3 = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   page3.on('pageerror', (e) => errors.push(e.message));
@@ -506,6 +592,7 @@ try {
     (await inArticle('strut-views')) === 'panel-article' && (await inArticle('wave-views')) === 'panel-article' && (await inArticle('wave-controls')) === 'panel-article',
     'the One strut and Diffraction sections are in the article',
   );
+  check((await art.locator('#panel-article #wave-lens').count()) === 1, 'the article’s ripple tank has the Lens button');
   check((await art.locator('.af-placeholder').count()) === 0, 'every photo is in place (no placeholders)');
   await art.evaluate(() => Promise.all([...document.querySelectorAll('#panel-article img')].map((i) => { i.loading = 'eager'; return i.decode().catch(() => {}); })));
   check(
@@ -558,7 +645,7 @@ try {
   await new Promise((r) => server.httpServer.close(r));
 }
 
-console.log(`screenshots: ${['page', 'camera', 'lens', 'diffraction', 'strut', 'roman', 'article'].map((n) => join(outDir, `${n}.png`)).join(', ')}`);
+console.log(`screenshots: ${['page', 'camera', 'lens', 'diffraction', 'diffraction-lens', 'strut', 'roman', 'article'].map((n) => join(outDir, `${n}.png`)).join(', ')}`);
 if (failures.length) {
   console.error(`${failures.length} check(s) failed`);
   process.exit(1);

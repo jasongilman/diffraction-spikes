@@ -205,8 +205,12 @@ function niceTicks(top: number): number[] {
   return out;
 }
 
-/** The strip: the screen as it would glow, brightest where the light is. One pixel per row. */
-export function drawStrip(canvas: HTMLCanvasElement, data: ArrayLike<number> | null, settled: boolean): void {
+/**
+ * The strip: the screen as it would glow, brightest where the light is. One
+ * pixel per row. On a log scale, three decades below the peak run from dark
+ * to full, so faint light (a focused star's spike) shows.
+ */
+export function drawStrip(canvas: HTMLCanvasElement, data: ArrayLike<number> | null, settled: boolean, log = false): void {
   const n = data?.length ?? 1;
   if (canvas.width !== 1 || canvas.height !== n) {
     canvas.width = 1;
@@ -219,7 +223,8 @@ export function drawStrip(canvas: HTMLCanvasElement, data: ArrayLike<number> | n
   if (data) for (let k = 0; k < n; k++) peak = Math.max(peak, data[k]);
   for (let k = 0; k < n; k++) {
     // Row k counts from the bottom; canvas rows from the top.
-    const v = data && peak > 0 ? Math.pow(Math.max(data[k], 0) / peak, 1 / 2.2) : 0;
+    const rel = data && peak > 0 ? Math.max(data[k], 0) / peak : 0;
+    const v = log ? Math.min(Math.max(1 + Math.log10(Math.max(rel, LOG_FLOOR)) / 3, 0), 1) : Math.pow(rel, 1 / 2.2);
     const a = settled ? 1 : 0.6;
     const o = 4 * (n - 1 - k);
     img.data[o] = Math.round(255 * v * a);

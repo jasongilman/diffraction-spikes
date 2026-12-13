@@ -195,7 +195,7 @@ export interface PresetSpec {
 export const BARRIER_X = 0.3 * ASPECT;
 export const BARRIER_DEPTH = 0.02;
 /** Barriers reach past the top and bottom, through the absorbing layers. */
-const BARRIER_REACH = 0.8;
+export const BARRIER_REACH = 0.8;
 
 export const PRESET_SPECS: Record<PresetId, PresetSpec> = {
   strut: { id: 'strut', label: 'Strut', sliders: [{ key: 'tube', label: 'Tube width', min: 0.5, max: 20 }] },

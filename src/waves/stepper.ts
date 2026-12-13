@@ -15,6 +15,8 @@ export class CpuTank {
   readonly vy: Float64Array;
   /** Obstruction coverage 0..1 per cell. */
   mask: Float32Array;
+  /** Glass per cell: the excess index n − 1 (0 = none). */
+  glass: Float32Array;
   readonly incident: IncidentWave;
   steps = 0;
 
@@ -31,6 +33,7 @@ export class CpuTank {
     this.vx = new Float64Array(n);
     this.vy = new Float64Array(n);
     this.mask = new Float32Array(n);
+    this.glass = new Float32Array(n);
     this.incident = new IncidentWave(lambdaCells);
   }
 
@@ -40,7 +43,7 @@ export class CpuTank {
 
   /** One full step: v from n-½ to n+½, then p from n to n+1. */
   step(): void {
-    const { nx, ny, px, py, vx, vy, mask } = this;
+    const { nx, ny, px, py, vx, vy, mask, glass } = this;
     const dt = COURANT;
     const t = this.time;
     const uv = this.incident.uniforms(t);
@@ -58,14 +61,25 @@ export class CpuTank {
         const sox = (OBSTACLE_SIGMA * (mc + mr)) / 2;
         const ax = ((pmlSigma(pmlDepth(i + 1, nx)) + sox) * dt) / 2;
         const src = sox !== 0 ? sox * incidentAt(uv, i + 1) : 0;
+        // Glass on the face: 1/ρ times the scattered gradient, plus (1/ρ − 1) times the incident one.
+        const ex = (glass[c] + (i + 1 < nx ? glass[c + 1] : 0)) / 2;
+        let dp = pr - pc;
+        if (ex !== 0) {
+          const b = 1 / (1 + ex);
+          dp = b * dp + (b - 1) * (incidentAt(uv, i + 1.5) - incidentAt(uv, i + 0.5));
+        }
         // The outermost faces are rigid walls (v = 0): a field with no variation across them is untouched.
-        vx[c] = i + 1 < nx ? ((1 - ax) * vx[c] - dt * (pr - pc + src)) / (1 + ax) : 0;
+        vx[c] = i + 1 < nx ? ((1 - ax) * vx[c] - dt * (dp + src)) / (1 + ax) : 0;
         // vy at (i+0.5, j+1).
         const pu = j + 1 < ny ? px[c + nx] + py[c + nx] : 0;
         const mu = j + 1 < ny ? mask[c + nx] : 0;
         const soy = (OBSTACLE_SIGMA * (mc + mu)) / 2;
         const ay = ((sy + soy) * dt) / 2;
-        vy[c] = j + 1 < ny ? ((1 - ay) * vy[c] - dt * (pu - pc)) / (1 + ay) : 0;
+        // The incident wave doesn't vary along y, so glass only scales the scattered gradient.
+        const ey = (glass[c] + (j + 1 < ny ? glass[c + nx] : 0)) / 2;
+        let dpy = pu - pc;
+        if (ey !== 0) dpy /= 1 + ey;
+        vy[c] = j + 1 < ny ? ((1 - ay) * vy[c] - dt * dpy) / (1 + ay) : 0;
       }
     }
     // Pressure.
@@ -76,8 +90,15 @@ export class CpuTank {
         const so = OBSTACLE_SIGMA * mask[c];
         const ax = ((pmlSigma(pmlDepth(i + 0.5, nx)) + so) * dt) / 2;
         const ay = ((sy + so) * dt) / 2;
-        const dvx = vx[c] - (i > 0 ? vx[c - 1] : 0);
-        const dvy = vy[c] - (j > 0 ? vy[c - nx] : 0);
+        let dvx = vx[c] - (i > 0 ? vx[c - 1] : 0);
+        let dvy = vy[c] - (j > 0 ? vy[c - nx] : 0);
+        const e = glass[c];
+        if (e !== 0) {
+          // κ = 1/n; the incident vx (= the incident p, impedance 1) sits on the faces at i and i + 1.
+          const b = 1 / (1 + e);
+          dvx = b * dvx + (b - 1) * (incidentAt(up, i + 1) - incidentAt(up, i));
+          dvy *= b;
+        }
         const src = so !== 0 ? so * incidentAt(up, i + 0.5) : 0;
         px[c] = ((1 - ax) * px[c] - dt * (dvx + src)) / (1 + ax);
         py[c] = ((1 - ay) * py[c] - dt * dvy) / (1 + ay);

@@ -31,6 +31,7 @@
   --wave-crest: #f47230;
   --wave-trough: #257de0;
   --wave-obstacle: #1b1f27;
+  --wave-glass: #8fa3bf;
   --pin-1: #2a9d8f;
   --pin-2: #8a5cc2;
   --pin-3: #9a8a1e;
@@ -67,6 +68,7 @@
     --wave-crest: #e76624;
     --wave-trough: #338ced;
     --wave-obstacle: #aab2bf;
+    --wave-glass: #b8c7dc;
     --pin-1: #3fb8a8;
     --pin-2: #a77fdc;
     --pin-3: #c9b53a;
@@ -103,6 +105,7 @@
   --wave-crest: #e76624;
   --wave-trough: #338ced;
   --wave-obstacle: #aab2bf;
+  --wave-glass: #b8c7dc;
   --pin-1: #3fb8a8;
   --pin-2: #a77fdc;
   --pin-3: #c9b53a;
@@ -437,6 +440,7 @@ body {
 .wave-sliders .f-control output, .wave-controls .f-control output { font-weight: 600; min-width: 4.5em; }
 .wave-edited, .wave-selected { margin: 8px 0 0; font-size: 0.87em; color: var(--muted); }
 .wave-controls .f-control { margin-top: 8px; }
+.wave-lens-head { margin-top: 14px; }
 
 .wave-views { display: flex; flex-direction: column; gap: 8px; }
 .wave-row { display: flex; gap: 10px; align-items: flex-start; }
@@ -464,6 +468,11 @@ body {
 .wave-overlay .screen-knob { fill: var(--card); stroke: var(--fg); }
 .wave-overlay .screen-line:focus-visible .screen-knob { stroke: var(--focus); fill: var(--focus); }
 .wave-overlay .screen-label { fill: var(--fg); paint-order: stroke; stroke: var(--wave-zero); stroke-width: 0.004; pointer-events: none; }
+.wave-overlay .lens-glass { fill: var(--wave-glass); fill-opacity: 0.5; stroke: var(--fg); stroke-opacity: 0.75; vector-effect: non-scaling-stroke; pointer-events: none; }
+.wave-overlay .lens-stop { stroke: var(--card); vector-effect: non-scaling-stroke; pointer-events: none; }
+.wave-overlay .lens-stop-hatch { stroke: var(--card); stroke-opacity: 0.55; }
+.wave-overlay .lens-focus { stroke: var(--fg); vector-effect: non-scaling-stroke; pointer-events: none; }
+.wave-overlay .lens-focus-tick { fill: var(--fg); stroke: none; }
 .wave-overlay .hover-line { stroke: var(--fg); stroke-dasharray: 0.006 0.006; opacity: 0.6; pointer-events: none; }
 .wave-overlay.dragging, .wave-overlay.dragging .shape, .wave-overlay.dragging .handle { cursor: grabbing; }
 .wave-source { position: absolute; left: 8px; bottom: 6px; }

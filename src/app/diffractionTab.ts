@@ -3,13 +3,16 @@
  * meet the obstructions (rectangles and circles, loaded from presets and
  * edited by hand), and the light reaching a draggable screen is shown as a
  * glowing strip and a graph, with an optional shadow-only reference, pinned
- * curves and a readout.
+ * curves and a readout. A lens can be put in behind the obstructions, as in a
+ * telescope: it focuses the waves to a dot on the screen (the star), and the
+ * light an obstruction spreads lands beside the dot (the spike); the
+ * reference is then the focal-plane one.
  *
  * It owns its state and its animation loop; the page (main.ts) tells it when
  * it is shown and when the theme changes.
  */
 import { GpuTank, unsupportedReason, type FieldColors } from '../waves/gpuSim';
-import { COURANT, IncidentWave, PML_CELLS, RAMP_PERIODS } from '../waves/scheme';
+import { COURANT, IncidentWave, PML_CELLS, RAMP_PERIODS, materialIndex } from '../waves/scheme';
 import {
   ASPECT,
   BARRIER_X,
@@ -17,6 +20,7 @@ import {
   MIN_SIZE,
   PRESET_IDS,
   PRESET_SPECS,
+  blockedIntervals,
   buildPreset,
   defaultParams,
   fitParams,
@@ -30,6 +34,8 @@ import {
   type SliderSpec,
 } from '../waves/shapes';
 import { shadowReference } from '../waves/shadowReference';
+import { FOCAL, LENS_DEFAULT, lensGeometry, lensOutline, lensStops, rasterizeGlass, type Lens, type LensGeometry } from '../waves/lens';
+import { lensReference } from '../waves/lensReference';
 import { centralBand, fresnel } from '../waves/readout';
 import { FieldView } from '../waves/fieldView';
 import { WaveGraph, drawStrip, sampleAt, type Pin } from '../waves/waveGraph';
@@ -69,6 +75,9 @@ const PRESET_NOTES: Record<PresetId, string> = {
   open: 'Nothing in the way: a plane wave lights the screen evenly. Add shapes of your own.',
 };
 
+/** Added to the Strut preset's note while the lens is on. */
+const STRUT_LENS_NOTE = ' With the lens on, that spread light lands beside the star’s dot, as the spike.';
+
 function $<T extends HTMLElement = HTMLElement>(id: string): T {
   const e = document.getElementById(id);
   if (!e) throw new Error(`missing #${id}`);
@@ -103,6 +112,10 @@ export class DiffractionTab {
   private speed = 1;
   private log = false;
   private showRef = false;
+  /** The lens behind the obstructions, its focal length, and where the screen was before it went in. */
+  private lens = false;
+  private focal = LENS_DEFAULT.f;
+  private screenBeforeLens: number | null = null;
   private pins: Pin[] = [];
   private hoverY: number | null = null;
 
@@ -120,6 +133,9 @@ export class DiffractionTab {
   private reference: Float64Array | null = null;
   /** RMS difference between the settled curve and the reference, relative to the reference. */
   private refRms: number | null = null;
+  /** What the glass texture holds ('off': none), and the array it was made in. */
+  private glassKey = 'off';
+  private glassBuf: Float32Array | null = null;
 
   // ---- view
   private readonly canvas = $<HTMLCanvasElement>('wave-canvas');
@@ -207,6 +223,19 @@ export class DiffractionTab {
     return Math.max(LAMBDA.min, MIN_CELLS_PER_LAMBDA / this.gridHeight);
   }
 
+  private get lensSpec(): Lens {
+    return { ...LENS_DEFAULT, f: this.focal };
+  }
+
+  private get lensGeom(): LensGeometry {
+    return lensGeometry(this.lensSpec);
+  }
+
+  /** Extra time (steps × COURANT, i.e. cells) the waves take through the lens's centre: it slows them. */
+  private lensDelay(): number {
+    return this.lens ? (materialIndex(LENS_DEFAULT.n, this.lambdaCells) - 1) * this.lensGeom.T * this.gridHeight : 0;
+  }
+
   private initTank(): void {
     const gl = this.canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false, stencil: false, preserveDrawingBuffer: true });
     let reason = unsupportedReason(gl);
@@ -223,7 +252,7 @@ export class DiffractionTab {
       msg.textContent = reason;
       msg.hidden = false;
       $('wave-row').hidden = true;
-      for (const id of ['wave-play', 'wave-step', 'wave-restart', 'wave-log', 'wave-ref', 'wave-pin', 'wave-unpin']) $<HTMLButtonElement>(id).disabled = true;
+      for (const id of ['wave-play', 'wave-step', 'wave-restart', 'wave-log', 'wave-ref', 'wave-pin', 'wave-unpin', 'wave-lens', 'wave-focal']) $<HTMLButtonElement>(id).disabled = true;
       return;
     }
     this.restartMeasure();
@@ -236,6 +265,9 @@ export class DiffractionTab {
     if (this.lambda < this.minLambda) this.lambda = this.minLambda;
     this.tank.incident = new IncidentWave(this.lambdaCells);
     this.tank.resize(Math.round(H * ASPECT), H);
+    // The new grid's glass texture is empty; the mask pass draws the lens again for it.
+    this.glassKey = 'off';
+    this.glassBuf = null;
     this.reference = null;
     this.dirty.mask = this.dirty.ref = true;
     this.restartMeasure();
@@ -265,10 +297,10 @@ export class DiffractionTab {
   private restartMeasure(): void {
     if (!this.tank) return;
     const H = this.gridHeight;
-    const travel = Math.hypot(this.screenX * H + PML_CELLS, H) + (RAMP_PERIODS + 1) * this.lambdaCells;
+    const travel = Math.hypot(this.screenX * H + PML_CELLS, H) + (RAMP_PERIODS + 1) * this.lambdaCells + this.lensDelay();
     this.settleUntil = this.tank.time + travel;
     if (this.tank.steps === 0) {
-      this.arriveAt = this.screenX * H + PML_CELLS + RAMP_PERIODS * this.lambdaCells;
+      this.arriveAt = this.screenX * H + PML_CELLS + RAMP_PERIODS * this.lambdaCells + this.lensDelay();
       this.latest = null;
     }
     this.restartChunk();
@@ -280,7 +312,7 @@ export class DiffractionTab {
     if (!this.tank) return;
     const H = this.gridHeight;
     const dx = Math.max(this.screenX - fromX, 0) * H;
-    this.settleUntil = Math.max(this.settleUntil, this.tank.time + Math.hypot(dx, H) + this.lambdaCells);
+    this.settleUntil = Math.max(this.settleUntil, this.tank.time + Math.hypot(dx, H) + this.lensDelay() + this.lambdaCells);
     this.restartChunk();
     this.dirty.graph = true;
   }
@@ -402,13 +434,28 @@ export class DiffractionTab {
   private flush(): void {
     const tank = this.tank;
     if (this.dirty.mask && tank) {
-      const mask = rasterize(this.shapes, { nx: tank.nx, ny: tank.ny, pml: PML_CELLS, height: tank.height });
+      const g = { nx: tank.nx, ny: tank.ny, pml: PML_CELLS, height: tank.height };
+      const spec = this.lensSpec;
+      // The stops are drawn into the mask with the shapes, but are not shapes (they can't be edited or counted).
+      const mask = rasterize(this.lens ? this.shapes.concat(lensStops(spec)) : this.shapes, g);
       tank.setMask(mask);
+      // The glass depends only on the grid, the wavelength and the focal length: dragging a shape reuses it.
+      const key = this.lens ? `${tank.nx}x${tank.ny} ${this.lambdaCells} ${this.focal}` : 'off';
+      if (key !== this.glassKey) {
+        if (this.lens) this.glassBuf = rasterizeGlass(spec, g, this.lambdaCells, this.glassBuf ?? undefined);
+        else this.glassBuf?.fill(0);
+        tank.setGlass(this.glassBuf ?? new Float32Array(tank.nx * tank.ny));
+        this.glassKey = key;
+      }
       this.dirty.mask = false;
       this.dirty.field = true;
     }
     if (this.dirty.ref) {
-      this.reference = this.showRef ? shadowReference(this.shapes, this.lambda, this.screenX, this.gridHeight) : null;
+      this.reference = !this.showRef
+        ? null
+        : this.lens
+          ? lensReference(this.shapes, this.lensSpec, this.lambda, this.screenX, this.gridHeight, this.gridHeight)
+          : shadowReference(this.shapes, this.lambda, this.screenX, this.gridHeight);
       this.dirty.ref = false;
       this.dirty.graph = true;
     }
@@ -428,6 +475,13 @@ export class DiffractionTab {
       st.settled = String(this.measured().settled);
       st.shapes = String(this.shapes.length);
       st.refRms = this.refRms === null ? '' : this.refRms.toFixed(3);
+      st.lens = this.lens ? 'on' : 'off';
+      st.lensF = this.focal.toFixed(4);
+      st.lensD = LENS_DEFAULT.D.toFixed(4);
+      st.screenX = this.screenX.toFixed(4);
+      st.focusX = this.lens ? this.lensGeom.xF.toFixed(4) : '';
+      const { data } = this.measured();
+      st.axis = data ? sampleAt(data, this.axisY()).toFixed(3) : '';
     }
   }
 
@@ -480,14 +534,15 @@ export class DiffractionTab {
   private setShapes(next: Shape[]): void {
     const before = xExtent(this.shapes);
     this.shapes = next.slice(0, MAX_SHAPES).map((s) => this.tidy(s));
-    if (this.preset && !sameShapes(this.shapes, buildPreset(this.preset, this.params))) {
+    // Compare with the preset as tidy() leaves it: its barriers can be clamped (e.g. the slits' tall bars).
+    if (this.preset && !sameShapes(this.shapes, buildPreset(this.preset, this.params).map((s) => this.tidy(s)))) {
       this.preset = null;
       this.buildPresetSliders();
     }
     if (this.selected >= this.shapes.length) this.selected = this.shapes.length - 1;
     const after = xExtent(this.shapes);
-    // Keep the screen right of every obstruction.
-    if (after && this.screenX < after[1] + 0.01) this.screenX = Math.min(after[1] + 0.01, ASPECT - 0.005);
+    // Keep the screen right of every obstruction (and of the lens).
+    if (this.screenX < this.screenMin()) this.screenX = this.screenMin();
     const fromX = Math.min(before?.[0] ?? Infinity, after?.[0] ?? Infinity);
     this.editMeasure(Number.isFinite(fromX) ? fromX : 0);
     this.dirty.mask = this.dirty.ref = true;
@@ -529,10 +584,15 @@ export class DiffractionTab {
     this.field.focusShape(n);
   }
 
-  private setScreen(x: number): void {
+  /** Leftmost place for the screen: right of every obstruction, and of the lens when it is on. */
+  private screenMin(): number {
     const ext = xExtent(this.shapes);
-    const lo = ext ? Math.min(ext[1] + 0.01, ASPECT - 0.005) : 0.05;
-    const next = clamp(x, lo, ASPECT - 0.005);
+    const lo = Math.max(ext ? ext[1] + 0.01 : 0.05, this.lens ? this.lensGeom.xv + 0.01 : 0);
+    return Math.min(lo, ASPECT - 0.005);
+  }
+
+  private setScreen(x: number): void {
+    const next = clamp(x, this.screenMin(), ASPECT - 0.005);
     if (next === this.screenX) return;
     this.screenX = next;
     this.restartChunk();
@@ -561,6 +621,39 @@ export class DiffractionTab {
     this.tank?.setLambda(this.lambdaCells);
     this.restartMeasure();
     this.dirty.ref = true;
+    // The glass's index and face are designed for the wavelength in cells.
+    if (this.lens) this.dirty.mask = true;
+    this.renderControls();
+    this.schedule();
+  }
+
+  /** Put the lens in (the screen moves to its focus) or take it out (the screen goes back). */
+  private setLens(on: boolean): void {
+    if (on === this.lens) return;
+    this.lens = on;
+    const spec = this.lensSpec;
+    if (on) {
+      this.screenBeforeLens = this.screenX;
+      this.screenX = clamp(this.lensGeom.xF, this.screenMin(), ASPECT - 0.005);
+    } else {
+      this.screenX = clamp(this.screenBeforeLens ?? 0.85 * ASPECT, this.screenMin(), ASPECT - 0.005);
+      this.screenBeforeLens = null;
+    }
+    this.editMeasure(Math.min(spec.x0 - spec.stopDepth, xExtent(this.shapes)?.[0] ?? Infinity));
+    this.dirty.mask = this.dirty.ref = this.dirty.graph = true;
+    this.renderControls();
+    this.schedule();
+  }
+
+  /** A new focal length: the lens is redrawn and the screen moves to the new focus. */
+  private setFocal(f: number): void {
+    const next = clamp(f, FOCAL.min, FOCAL.max);
+    if (Math.abs(next - this.focal) < 1e-9) return;
+    this.focal = next;
+    const spec = this.lensSpec;
+    if (this.lens) this.screenX = clamp(this.lensGeom.xF, this.screenMin(), ASPECT - 0.005);
+    this.editMeasure(spec.x0 - spec.stopDepth);
+    this.dirty.mask = this.dirty.ref = this.dirty.graph = true;
     this.renderControls();
     this.schedule();
   }
@@ -619,6 +712,9 @@ export class DiffractionTab {
       this.renderControls();
       this.schedule();
     });
+    $('wave-lens').addEventListener('click', () => this.setLens(!this.lens));
+    const focal = $<HTMLInputElement>('wave-focal');
+    focal.addEventListener('input', () => this.setFocal(FOCAL.min + ((FOCAL.max - FOCAL.min) * Number(focal.value)) / SLIDER_MAX));
     $('wave-pin').addEventListener('click', () => this.pin());
     $('wave-unpin').addEventListener('click', () => {
       this.pins = [];
@@ -683,6 +779,10 @@ export class DiffractionTab {
   }
 
   private pinLabel(): string {
+    return this.pinName() + (this.lens ? ' · lens' : '');
+  }
+
+  private pinName(): string {
     const L = this.lambda;
     const sel = this.shapes[this.selected];
     const only = this.shapes.length === 1 ? this.shapes[0] : undefined;
@@ -711,7 +811,8 @@ export class DiffractionTab {
     const edited = $('wave-edited');
     edited.hidden = this.preset !== null;
     edited.textContent = `${PRESET_SPECS[this.lastPreset].label} (edited): choose a preset to start again.`;
-    $('wave-preset-note').textContent = PRESET_NOTES[this.preset ?? this.lastPreset];
+    const shown = this.preset ?? this.lastPreset;
+    $('wave-preset-note').textContent = PRESET_NOTES[shown] + (this.lens && shown === 'strut' ? STRUT_LENS_NOTE : '');
     for (const input of document.querySelectorAll<HTMLInputElement>('#wave-preset-sliders input')) {
       const sp = this.preset ? PRESET_SPECS[this.preset].sliders.find((s) => s.key === input.dataset.param) : undefined;
       if (!sp) continue;
@@ -760,6 +861,20 @@ export class DiffractionTab {
 
     $('wave-log').setAttribute('aria-pressed', String(this.log));
     $('wave-ref').setAttribute('aria-pressed', String(this.showRef));
+    $('wave-ref').textContent = this.lens ? 'Focal-plane reference' : 'Shadow-only reference';
+    $('wave-lens').setAttribute('aria-pressed', String(this.lens));
+    $('wave-focal-control').hidden = !this.lens;
+    const focal = $<HTMLInputElement>('wave-focal');
+    const fpos = String(Math.round(((this.focal - FOCAL.min) / (FOCAL.max - FOCAL.min)) * SLIDER_MAX));
+    if (focal.value !== fpos) focal.value = fpos;
+    const ftext = inL(this.focal / L);
+    $('wave-focal-value').textContent = ftext;
+    focal.setAttribute('aria-valuetext', `focal length ${ftext.replace('λ', 'wavelengths')}`);
+    const lensNote = $('wave-lens-note');
+    lensNote.textContent = this.lens
+      ? `Focus ${ftext} behind the lens; the screen starts at the focal plane, and you can drag it either side.`
+      : '';
+    lensNote.hidden = !this.lens;
     $<HTMLButtonElement>('wave-unpin').disabled = this.pins.length === 0;
     this.renderOverlay();
     this.renderLegend();
@@ -767,15 +882,29 @@ export class DiffractionTab {
   }
 
   private renderOverlay(): void {
-    const ext = xExtent(this.shapes);
-    const dist = ext ? (this.screenX - ext[1]) / this.lambda : null;
-    const text = dist !== null ? `screen · ${inL(dist)} away` : 'screen';
+    const L = this.lambda;
+    let text: string;
+    if (this.lens) {
+      const spec = this.lensSpec;
+      const { xF } = this.lensGeom;
+      this.field.setLens({ outline: lensOutline(spec), stops: lensStops(spec), focus: [xF, 0] });
+      const off = this.screenX - xF;
+      text = Math.abs(off) < L / 4 ? 'screen · at the focus' : `screen · ${inL(Math.abs(off) / L)} ${off < 0 ? 'before' : 'past'} the focus`;
+    } else {
+      this.field.setLens(null);
+      const ext = xExtent(this.shapes);
+      const dist = ext ? (this.screenX - ext[1]) / L : null;
+      text = dist !== null ? `screen · ${inL(dist)} away` : 'screen';
+    }
     this.field.render(this.shapes, this.selected, this.screenX, text);
   }
 
   private renderLegend(): void {
     const items = [`<span><i class="swatch measured"></i>Measured (simulation)</span>`];
-    if (this.showRef) items.push(`<span><i class="swatch reference"></i>Shadow-only reference</span>`);
+    if (this.showRef) {
+      const name = this.lens ? 'Focal-plane reference (the lens’s opening minus the obstructions)' : 'Shadow-only reference';
+      items.push(`<span><i class="swatch reference"></i>${name}</span>`);
+    }
     this.pins.forEach((p, k) => items.push(`<span><i class="swatch pin-${k + 1}"></i>Pinned: ${escapeHtml(p.label)}</span>`));
     $('wave-legend').innerHTML = items.join('');
   }
@@ -784,6 +913,8 @@ export class DiffractionTab {
 
   /** Height of the readout's axis: the selected circle's or small shape's centre, else the centre line. */
   private axisY(): number {
+    // With the lens, the star's dot is on the lens's axis.
+    if (this.lens) return 0;
     const s = this.shapes[this.selected];
     if (s && halfExtents(s).hy < 0.45) return s.y;
     return 0;
@@ -801,7 +932,8 @@ export class DiffractionTab {
       log: this.log,
       lambda: this.lambda,
     });
-    drawStrip(this.strip, data, settled);
+    // The log strip is for the lens's faint spike; without the lens the strip keeps its gamma curve.
+    drawStrip(this.strip, data, settled, this.log && this.lens);
     this.renderHoverTip(data);
     this.renderReadout();
   }
@@ -825,7 +957,9 @@ export class DiffractionTab {
     const { data, settled } = this.measured();
     const lines: string[] = [];
     const ext = xExtent(this.shapes);
-    if (ext) {
+    if (this.lens) {
+      lines.push(...this.lensReadout(data, settled));
+    } else if (ext) {
       const dist = this.screenX - ext[1];
       const fr = fresnel(this.shapes, L, dist);
       const zone = fr ? { near: 'near field (Fresnel)', between: 'between near and far', far: 'far field (Fraunhofer)' }[fr.zone] : '';
@@ -834,7 +968,7 @@ export class DiffractionTab {
           (fr ? ` · Fresnel number ${fr.number < 0.1 ? fr.number.toFixed(3) : fr.number.toFixed(2)} for a size of ${inL(fr.size / L)}: ${zone}.` : '.'),
       );
     }
-    if (data) {
+    if (data && !this.lens) {
       const y0 = this.axisY();
       const n = data.length;
       const row = (y0 + 0.5) * n - 0.5;
@@ -856,6 +990,8 @@ export class DiffractionTab {
     if (!this.tank) note = '';
     else if (!data) note = 'Waiting for the first waves to reach the screen…';
     else if (!settled) note = 'Settling: the pattern is still adjusting to the last change (the curve is faded until it has).';
+    else if (this.lens && this.showRef && !this.reference)
+      note = 'The focal-plane reference only covers obstructions in front of the lens: move them left of the lens to compare.';
     else if (this.reference) {
       let se = 0;
       let sr = 0;
@@ -864,14 +1000,80 @@ export class DiffractionTab {
         sr += this.reference[k] ** 2;
       }
       this.refRms = sr > 0 ? Math.sqrt(se / sr) : null;
-      if (this.refRms !== null && this.refRms > 0.1) note = this.differenceNote();
+      // The focused curve is steep, so a small shift of the dot is a large RMS: allow more with the lens.
+      if (this.refRms !== null && this.refRms > (this.lens ? 0.2 : 0.1)) note = this.differenceNote();
     }
     $('wave-note').textContent = note;
     $('wave-status').textContent = !this.tank ? '' : this.paused ? 'Paused' : !settled && data ? 'Settling…' : '';
   }
 
+  /** The readout's lines with the lens on: where the screen is, the dot, and the strut's spike. */
+  private lensReadout(data: Float32Array | null, settled: boolean): string[] {
+    const L = this.lambda;
+    const spec = this.lensSpec;
+    const geo = this.lensGeom;
+    const lines: string[] = [];
+    const off = this.screenX - geo.xF;
+    const where =
+      Math.abs(off) < L / 4
+        ? 'Screen at the focal plane.'
+        : off < 0
+          ? `Screen ${inL(-off / L)} nearer the lens than the focal plane.`
+          : `Screen ${inL(off / L)} past the focal plane.`;
+    lines.push(`Lens: focal length ${inL(spec.f / L)}, ${inL(spec.D / L)} across. ${where}`);
+    const half = spec.D / 2;
+    // Obstructions across the opening: wholly inside it (a strut) or reaching past its edge (a slit's or edge's barrier).
+    const across = blockedIntervals(this.shapes).filter(([a, b]) => b > -half && a < half);
+    const inside = across.filter(([a, b]) => a > -half && b < half);
+    const covered = across.some(([a, b]) => a <= -half && b >= half);
+    if (covered) {
+      lines.push('An obstruction covers the whole lens, so no light reaches the focus.');
+      return lines;
+    }
+    if (data) {
+      const n = data.length;
+      const onAxis = sampleAt(data, 0);
+      const band = centralBand(data, n / 2 - 0.5);
+      if (Math.max(onAxis, band.peak) < 0.05) {
+        lines.push(`On the lens axis: almost no light (${onAxis.toFixed(2)}× the unobstructed light), so there is no dot to measure${settled ? '' : ' (settling)'}.`);
+      } else {
+        const width =
+          band.leftRow !== null && band.rightRow !== null ? `${inL((band.rightRow - band.leftRow) / n / L)} wide` : 'wider than the screen on one side';
+        const caveat =
+          across.length > inside.length
+            ? '; here the slit or edge, not the lens, sets the opening'
+            : inside.length > 0
+              ? ' with nothing in the way (something across the middle of the lens narrows it)'
+              : '';
+        lines.push(
+          `On the lens axis: ${onAxis.toFixed(1)}× the unobstructed light. The star (the bright dot) is ${width} between the dark fringes either side; the whole lens would make it about ${inL(1 / geo.sinMax)}${caveat}${settled ? '' : ' (settling)'}.`,
+        );
+      }
+    }
+    // One obstruction inside the opening and nothing else across it: its spread light is a spike through the dot.
+    if (inside.length === 1 && across.length === 1) {
+      const d = inside[0][1] - inside[0][0];
+      const what = this.preset === 'strut' ? 'strut' : 'obstruction';
+      const sin = L / d;
+      // A tilted wave lands about f·tanθ from the axis; the screen reaches 0.5 either side of it.
+      const reach = sin < 1 ? (spec.f * sin) / Math.sqrt(1 - sin * sin) : Infinity;
+      if (sin >= 1)
+        lines.push(`The ${what}’s spike: the ${what} is thinner than a wavelength, so its light spreads across the whole lens and the spike runs the length of the screen.`);
+      else if (reach > 0.5)
+        lines.push(`The ${what}’s spike: its light spreads so wide that its first dark fringe would land off the screen, so the spike runs the length of the screen.`);
+      else
+        lines.push(`The ${what}’s spike: the light it spreads lands beside the dot, out to about ${inL(reach / L)} either side, where its first dark fringe is.`);
+    }
+    return lines;
+  }
+
   private differenceNote(): string {
     const L = this.lambda;
+    if (this.lens) {
+      if (this.shapes.some((s) => s.kind === 'circle'))
+        return 'The simulation differs from the focal-plane reference, which treats the lens as ideal and every obstruction as a flat cut-out at the lens: the waves bend round the circle’s curved sides first.';
+      return 'The simulation differs from the focal-plane reference, which treats the lens as ideal and flattens the obstructions into one cut-out at the lens.';
+    }
     if (this.shapes.some((s) => s.kind === 'circle'))
       return 'The simulation differs from the shadow-only reference: the waves bend round the circle’s curved sides, which a flat cut-out doesn’t have.';
     const deep = this.shapes.find((s) => s.kind === 'rect' && s.w > 2 * L);

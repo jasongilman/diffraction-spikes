@@ -5,7 +5,9 @@
  *
  * State texture (RGBA32F, nx × ny, ping-pong): r = px, g = py (scattered p,
  * split for the PML), b = vx at (i+½, j), a = vy at (i, j+½). Each step is a
- * velocity pass and a pressure pass. The screen's intensity is accumulated in
+ * velocity pass and a pressure pass. Glass (the excess index n − 1 per cell)
+ * is its own R32F texture; a bounding box lets cells outside it skip the
+ * lookup, so the tank without a lens runs as before. The screen's intensity is accumulated in
  * a 1-row texture (one texel per visible row) and read back once a period.
  */
 import {
@@ -16,6 +18,7 @@ import {
   PML_CELLS,
   PML_POWER,
   PML_SIGMA_MAX,
+  nonzeroBox,
   type ComponentUniform,
 } from './scheme';
 
@@ -61,6 +64,15 @@ float pmlDepth(float pos, float n) {
 }
 `;
 
+/** Glass lookup, for the velocity and pressure passes. Outside uGlassBox there is none. */
+const GLASS = /* glsl */ `
+uniform sampler2D uGlass;
+uniform ivec4 uGlassBox;   // i0, j0, i1, j1 (inclusive)
+float glassAt(ivec2 c) {
+  return (c.x >= uGlassBox.x && c.y >= uGlassBox.y && c.x <= uGlassBox.z && c.y <= uGlassBox.w) ? texelFetch(uGlass, c, 0).r : 0.0;
+}
+`;
+
 const VERT = /* glsl */ `#version 300 es
 void main() {
   // One triangle covering the viewport.
@@ -69,7 +81,7 @@ void main() {
 }
 `;
 
-const VELOCITY = HEADER + COMMON + /* glsl */ `
+const VELOCITY = HEADER + COMMON + GLASS + /* glsl */ `
 uniform sampler2D uState;
 uniform sampler2D uMask;
 out vec4 o;
@@ -78,6 +90,7 @@ void main() {
   vec4 s = texelFetch(uState, c, 0);
   float pc = s.r + s.g;
   float mc = texelFetch(uMask, c, 0).r;
+  float gc = glassAt(c);
   float vx = 0.0;
   float vy = 0.0;
   if (c.x + 1 < uN.x) {
@@ -86,20 +99,29 @@ void main() {
     float so = OBS * (mc + mr) * 0.5;
     float a = (pmlSigma(pmlDepth(float(c.x + 1), float(uN.x))) + so) * uDt * 0.5;
     float src = so != 0.0 ? so * incident(float(c.x + 1)) : 0.0;
-    vx = ((1.0 - a) * s.b - uDt * (sr.r + sr.g - pc + src)) / (1.0 + a);
+    float e = 0.5 * (gc + glassAt(c + ivec2(1, 0)));
+    float dp = sr.r + sr.g - pc;
+    if (e != 0.0) {
+      float b = 1.0 / (1.0 + e);
+      dp = b * dp + (b - 1.0) * (incident(float(c.x) + 1.5) - incident(float(c.x) + 0.5));
+    }
+    vx = ((1.0 - a) * s.b - uDt * (dp + src)) / (1.0 + a);
   }
   if (c.y + 1 < uN.y) {
     vec4 su = texelFetch(uState, c + ivec2(0, 1), 0);
     float mu = texelFetch(uMask, c + ivec2(0, 1), 0).r;
     float so = OBS * (mc + mu) * 0.5;
     float a = (pmlSigma(pmlDepth(float(c.y + 1), float(uN.y))) + so) * uDt * 0.5;
-    vy = ((1.0 - a) * s.a - uDt * (su.r + su.g - pc)) / (1.0 + a);
+    float ey = 0.5 * (gc + glassAt(c + ivec2(0, 1)));
+    float dpy = su.r + su.g - pc;
+    if (ey != 0.0) dpy /= 1.0 + ey;
+    vy = ((1.0 - a) * s.a - uDt * dpy) / (1.0 + a);
   }
   o = vec4(s.r, s.g, vx, vy);
 }
 `;
 
-const PRESSURE = HEADER + COMMON + /* glsl */ `
+const PRESSURE = HEADER + COMMON + GLASS + /* glsl */ `
 uniform sampler2D uState;
 uniform sampler2D uMask;
 out vec4 o;
@@ -111,6 +133,12 @@ void main() {
   float ay = (pmlSigma(pmlDepth(float(c.y) + 0.5, float(uN.y))) + so) * uDt * 0.5;
   float dvx = s.b - (c.x > 0 ? texelFetch(uState, c - ivec2(1, 0), 0).b : 0.0);
   float dvy = s.a - (c.y > 0 ? texelFetch(uState, c - ivec2(0, 1), 0).a : 0.0);
+  float g = glassAt(c);
+  if (g != 0.0) {
+    float b = 1.0 / (1.0 + g);
+    dvx = b * dvx + (b - 1.0) * (incident(float(c.x) + 1.0) - incident(float(c.x)));
+    dvy *= b;
+  }
   float src = so != 0.0 ? so * incident(float(c.x) + 0.5) : 0.0;
   float px = ((1.0 - ax) * s.r - uDt * (dvx + src)) / (1.0 + ax);
   float py = ((1.0 - ay) * s.g - uDt * dvy) / (1.0 + ay);
@@ -199,6 +227,8 @@ export class GpuTank {
   private state: Target[] = [];
   private acc: Target[] = [];
   private mask: WebGLTexture | null = null;
+  private glass: WebGLTexture | null = null;
+  private glassBox: [number, number, number, number] = [1, 1, 0, 0];
   private cur = 0;
   private accCur = 0;
   private readonly velocity: Program;
@@ -236,12 +266,18 @@ export class GpuTank {
       gl.deleteFramebuffer(t.fbo);
     }
     if (this.mask) gl.deleteTexture(this.mask);
+    if (this.glass) gl.deleteTexture(this.glass);
     this.state = [this.target(this.nx, this.ny), this.target(this.nx, this.ny)];
     this.acc = [this.target(height, 1), this.target(height, 1)];
     this.mask = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_2D, this.mask);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, this.nx, this.ny, 0, gl.RED, gl.FLOAT, new Float32Array(this.nx * this.ny));
     this.nearest();
+    this.glass = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, this.glass);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, this.nx, this.ny, 0, gl.RED, gl.FLOAT, new Float32Array(this.nx * this.ny));
+    this.nearest();
+    this.glassBox = [1, 1, 0, 0];
     this.readBuf = new Float32Array(height * 4);
     this.restart();
   }
@@ -274,6 +310,14 @@ export class GpuTank {
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, this.nx, this.ny, gl.RED, gl.FLOAT, mask);
   }
 
+  /** Glass, nx × ny like the mask: the excess index n − 1 per cell (0 = none). */
+  setGlass(glass: Float32Array): void {
+    const gl = this.gl;
+    gl.bindTexture(gl.TEXTURE_2D, this.glass);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, this.nx, this.ny, gl.RED, gl.FLOAT, glass);
+    this.glassBox = nonzeroBox(glass, this.nx, this.ny);
+  }
+
   /** One full time step. */
   step(): void {
     const gl = this.gl;
@@ -295,6 +339,8 @@ export class GpuTank {
     this.common(p, comps);
     this.bindTex(p, 'uState', 0, src.tex);
     this.bindTex(p, 'uMask', 1, this.mask!);
+    this.bindTex(p, 'uGlass', 2, this.glass!);
+    gl.uniform4i(this.u(p, 'uGlassBox'), ...this.glassBox);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     this.cur = 1 - this.cur;
   }

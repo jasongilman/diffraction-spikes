@@ -1,15 +1,18 @@
 /**
  * The SVG layer over the wave field: obstruction outlines (the field shader
- * fills them in), the selected shape's handles, and the screen line. It turns
+ * fills them in), the selected shape's handles, the screen line, and the
+ * lens when it is on (its glass, its stops and its focus, which take no
+ * pointer input). It turns
  * pointer and keyboard input into edits and reports them through callbacks;
  * the tab owns the shapes.
  *
  * The SVG's viewBox is the visible field in tank units (x 0..ASPECT, y down
  * from +0.5 at the top), so a tank point (x, y) is drawn at (x, 0.5 − y).
  */
-import { ASPECT, MIN_SIZE, hitTest, type Shape } from './shapes';
+import { ASPECT, MIN_SIZE, hitTest, type RectShape, type Shape } from './shapes';
 
 const NS = 'http://www.w3.org/2000/svg';
+let hatchCount = 0;
 
 export interface FieldViewCallbacks {
   /** A shape changed (dragged, resized, rotated, moved by keyboard). */
@@ -24,6 +27,13 @@ export interface FieldViewCallbacks {
   /** Size of one keyboard nudge (tank units): Shift multiplies it by 10. */
   nudge: () => number;
   describe: (shape: Shape, index: number) => string;
+}
+
+/** What the overlay draws of the lens (tank coordinates). */
+export interface LensDrawing {
+  outline: [number, number][];
+  stops: RectShape[];
+  focus: [number, number];
 }
 
 type Drag =
@@ -63,6 +73,10 @@ export class FieldView {
   private selected = -1;
   private screenX = 1;
   private drag: Drag | null = null;
+  private readonly lensLayer = el('g', { class: 'lens-layer' });
+  private lens: LensDrawing | null = null;
+  /** Unique per view: the page can hold more than one field. */
+  private readonly hatchId = `wave-stop-hatch-${++hatchCount}`;
   private readonly shapeLayer = el('g');
   private readonly handleLayer = el('g');
   private readonly screenGroup = el('g', { class: 'screen-line', tabindex: 0, role: 'slider' });
@@ -84,7 +98,7 @@ export class FieldView {
     this.hoverLine.style.display = 'none';
     this.screenGroup.setAttribute('aria-label', 'Screen position');
     this.screenGroup.append(this.screenHit, this.screenLine, this.screenKnob, this.screenLabel);
-    svg.append(this.shapeLayer, this.hoverLine, this.screenGroup, this.handleLayer);
+    svg.append(this.lensLayer, this.shapeLayer, this.hoverLine, this.screenGroup, this.handleLayer);
 
     svg.addEventListener('pointerdown', (e) => this.onDown(e));
     svg.addEventListener('pointermove', (e) => this.onMove(e));
@@ -100,6 +114,7 @@ export class FieldView {
   setScale(pxPerUnit: number): void {
     if (pxPerUnit > 0 && Math.abs(pxPerUnit - this.unitPx) > 0.5) {
       this.unitPx = pxPerUnit;
+      this.drawLens();
       this.render(this.shapes, this.selected, this.screenX, this.screenText);
     }
   }
@@ -178,6 +193,48 @@ export class FieldView {
     this.screenLabel.setAttribute('font-size', String(12 * px));
     this.screenGroup.setAttribute('aria-valuetext', screenText || 'screen');
     this.hoverLine.setAttribute('stroke-width', String(px));
+  }
+
+  /** Draw the lens, its stops and its focus, or nothing (null). */
+  setLens(v: LensDrawing | null): void {
+    this.lens = v;
+    this.drawLens();
+  }
+
+  private drawLens(): void {
+    const v = this.lens;
+    if (!v) {
+      this.lensLayer.replaceChildren();
+      return;
+    }
+    const px = 1 / this.unitPx;
+    const glass = el('polygon', { class: 'lens-glass', points: v.outline.map(([x, y]) => `${x},${0.5 - y}`).join(' '), 'stroke-width': 1.5 * px });
+    // The stops are absorbers like the obstructions (the field shader fills them the same), so hatch them
+    // to tell them apart. The hatch is sized in pixels.
+    const hatch = el('pattern', { id: this.hatchId, patternUnits: 'userSpaceOnUse', width: 7 * px, height: 7 * px, patternTransform: 'rotate(45)' });
+    hatch.append(el('line', { class: 'lens-stop-hatch', x1: 0, y1: 0, x2: 0, y2: 7 * px, 'stroke-width': 2 * px }));
+    const defs = el('defs');
+    defs.append(hatch);
+    const stops = v.stops.map((s) =>
+      el('rect', { class: 'lens-stop', fill: `url(#${this.hatchId})`, x: s.x - s.w / 2, y: 0.5 - (s.y + s.h / 2), width: s.w, height: s.h, 'stroke-width': 1.5 * px }),
+    );
+    for (const r of stops) r.setAttribute('stroke-dasharray', `${4 * px} ${3 * px}`);
+    const [fx, fy] = v.focus;
+    const r = 6 * px;
+    const focus = el('g', { class: 'lens-focus' });
+    const title = el('title');
+    title.textContent = 'focus';
+    // A cross at the focus, and pointers at the field's top and bottom edges, which stay visible when the
+    // screen's knob sits on the cross.
+    const t = 7 * px;
+    focus.append(
+      title,
+      el('line', { x1: fx - r, y1: 0.5 - fy, x2: fx + r, y2: 0.5 - fy, 'stroke-width': 1.5 * px }),
+      el('line', { x1: fx, y1: 0.5 - fy - r, x2: fx, y2: 0.5 - fy + r, 'stroke-width': 1.5 * px }),
+      el('polygon', { class: 'lens-focus-tick', points: `${fx - t},0 ${fx + t},0 ${fx},${1.4 * t}` }),
+      el('polygon', { class: 'lens-focus-tick', points: `${fx - t},1 ${fx + t},1 ${fx},${1 - 1.4 * t}` }),
+    );
+    this.lensLayer.replaceChildren(defs, glass, ...stops, focus);
   }
 
   /** Show the hover marker at height y (tank units), or hide it. */
