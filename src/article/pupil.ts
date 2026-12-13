@@ -79,11 +79,11 @@ export class PupilDrawing {
         ? config.struts.map((s, i) => {
             const p = handlePoint(s);
             const h = svgEl('g', { class: i === highlight ? 'af-handle af-handle-new' : 'af-handle', transform: `translate(${p.x} ${p.y}) rotate(${s.angle})` });
-            // A knob with two grip lines across the strut.
+            // A knob with two grip lines along the strut.
             h.append(
               svgEl('circle', { r: HANDLE_R }),
-              svgEl('line', { x1: -0.018, y1: -0.035, x2: -0.018, y2: 0.035 }),
-              svgEl('line', { x1: 0.018, y1: -0.035, x2: 0.018, y2: 0.035 }),
+              svgEl('line', { x1: -0.035, y1: -0.018, x2: 0.035, y2: -0.018 }),
+              svgEl('line', { x1: -0.035, y1: 0.018, x2: 0.035, y2: 0.018 }),
             );
             return h;
           })
