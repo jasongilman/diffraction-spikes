@@ -27,8 +27,8 @@
 // button that opens the Roman preset on the Telescopes tab, and loading #roman.
 // Then the Article tab (the default, with no hash): the Diffraction and One strut tabs' sections in
 // line and back in their tabs when those open, the simpler One strut controls there (Rotate and Strut
-// width from step 3), the strut-by-strut figures (no autoplay; Roman 12, dragging a strut parallel to
-// another and Reset; Hubble 4 with a parallel strut), the mirror shapes (opening on the circle), the iPhone iris figure (12 spikes at f/1.8, 6 at f/4), the
+// width from step 3), the strut-by-strut figure (Roman and Hubble, opening on one strut, Add strut:
+// Roman 12, dragging a strut parallel to another and Reset; Hubble 4 with a parallel strut), the mirror shapes (opening on the circle), the iPhone iris figure (12 spikes at f/1.8, 6 at f/4), the
 // photos, and the links to other tabs.
 // Saves a screenshot to --out (default: $TMPDIR/diffraction-spikes-smoke).
 import { mkdirSync } from 'node:fs';
@@ -546,25 +546,32 @@ try {
     'the article’s 7 photos load',
   );
 
-  const roman = art.locator('[data-figure=build-roman]');
-  await roman.scrollIntoViewIfNeeded();
-  check(/^0 of 6 struts/.test(await roman.locator('.af-readout').textContent()), 'the Roman figure waits on its first frame (no autoplay)');
+  const build = art.locator('[data-figure=build-struts]');
+  await build.scrollIntoViewIfNeeded();
+  const buildReadout = () => build.locator('.af-readout').textContent();
+  const addStrut = build.locator('button', { hasText: 'Add strut' });
+  check(/^Roman: 1 of 6 struts · 2 spikes$/.test(await buildReadout()), 'the strut figure opens on Roman with one strut (no autoplay)');
   check(
-    await roman.evaluate((r) => !!(r.querySelector('.af-controls').compareDocumentPosition(r.querySelector('.af-pair')) & Node.DOCUMENT_POSITION_FOLLOWING)),
-    'its slider and buttons are above the pictures',
+    await art.evaluate(() => {
+      const fig = document.querySelector('[data-figure=build-struts]').closest('figure');
+      const title = fig.querySelector('.af-figure-title');
+      return !!title && !!(title.compareDocumentPosition(fig.querySelector('.af-pair')) & Node.DOCUMENT_POSITION_FOLLOWING);
+    }),
+    'its title and controls are above the pictures',
   );
-  for (let i = 0; i < 6; i++) await roman.locator('button[aria-label="Add the next strut"]').click();
-  check(/^6 of 6 struts · 12 spikes$/.test(await roman.locator('.af-readout').textContent()), 'Roman’s six struts make 12 spikes');
+  for (let i = 0; i < 5; i++) await addStrut.click();
+  check(/^Roman: 6 of 6 struts · 12 spikes$/.test(await buildReadout()) && (await addStrut.isDisabled()), 'Add strut five times: Roman’s six struts make 12 spikes, and Add is done');
   check(
-    (await roman.locator('.af-handle').count()) === 6 &&
-      (await roman.evaluate((r) => [...r.querySelectorAll('.af-grab')].map((g) => getComputedStyle(g).touchAction)).then((t) => t.length === 6 && t.every((v) => v === 'none'))),
+    (await build.locator('.af-handle').count()) === 6 &&
+      (await build.evaluate((r) => [...r.querySelectorAll('.af-grab')].map((g) => getComputedStyle(g).touchAction)).then((t) => t.length === 6 && t.every((v) => v === 'none'))),
     'each strut has a handle, with a grab target that stops a finger scrolling the page',
   );
   // Drag strut 1 round the centre until it is nearly parallel to strut 2: it snaps, and their spikes overlap.
-  const pupilInfo = await roman.evaluate((r) => {
+  await build.locator('svg.af-pupil').scrollIntoViewIfNeeded();
+  const pupilInfo = await build.evaluate((r) => {
     const svg = r.querySelector('svg.af-pupil');
     const b = svg.getBoundingClientRect();
-    return { x: b.x, y: b.y, w: b.width, h: b.height, lines: [...svg.querySelectorAll('line')].map((l) => ['x1', 'y1', 'x2', 'y2', 'data-angle'].map((a) => Number(l.getAttribute(a)))) };
+    return { x: b.x, y: b.y, w: b.width, h: b.height, lines: [...svg.querySelectorAll('line.af-vane')].map((l) => ['x1', 'y1', 'x2', 'y2', 'data-angle'].map((a) => Number(l.getAttribute(a)))) };
   });
   const toPx = (x, y) => [pupilInfo.x + ((x + 1.12) / 2.24) * pupilInfo.w, pupilInfo.y + ((1.12 - y) / 2.24) * pupilInfo.h];
   const [x1, y1, x2, y2, a1] = pupilInfo.lines[0];
@@ -582,19 +589,22 @@ try {
     await art.mouse.move(...toPx(rad * Math.cos(a), rad * Math.sin(a)));
   }
   await art.mouse.up();
-  const resetBtn = roman.locator('button', { hasText: 'Reset positions' });
+  const resetBtn = build.locator('button', { hasText: 'Reset positions' });
   check(
-    /^6 of 6 struts · 10 spikes$/.test(await roman.locator('.af-readout').textContent()) && /parallel to strut 2/.test(await roman.locator('.af-note').textContent()) && (await resetBtn.isVisible()),
+    /^Roman: 6 of 6 struts · 10 spikes$/.test(await buildReadout()) && /parallel to strut 2/.test(await build.locator('.af-note').textContent()) && (await resetBtn.isVisible()),
     'dragging a Roman strut parallel to another snaps it there: 10 spikes, and a Reset button',
   );
   await resetBtn.click();
-  check(/^6 of 6 struts · 12 spikes$/.test(await roman.locator('.af-readout').textContent()) && !(await resetBtn.isVisible()), 'Reset puts the struts back: 12 spikes');
-  await art.waitForFunction(() => !document.querySelector('[data-figure=build-roman] .af-star-status')?.textContent, null, { timeout: 30000 }).catch(() => {});
-  check((await roman.locator('.af-star-status').textContent()) === '', 'the Roman star is computed');
-  const hubble = art.locator('[data-figure=build-hubble]');
-  await hubble.scrollIntoViewIfNeeded();
-  await hubble.locator('input[type=range]').fill('3');
-  check(/^3 of 4 struts · 4 spikes$/.test(await hubble.locator('.af-readout').textContent()) && /parallel to strut 1/.test(await hubble.locator('.af-note').textContent()), 'Hubble’s third strut is parallel to its first: still 4 spikes');
+  check(/^Roman: 6 of 6 struts · 12 spikes$/.test(await buildReadout()) && !(await resetBtn.isVisible()), 'Reset puts the struts back: 12 spikes');
+  await art.waitForFunction(() => !document.querySelector('[data-figure=build-struts] .af-star-status')?.textContent, null, { timeout: 30000 }).catch(() => {});
+  check((await build.locator('.af-star-status').textContent()) === '', 'the Roman star is computed');
+  await build.locator('button', { hasText: 'Hubble' }).click();
+  check(/^Hubble: 1 of 4 struts · 2 spikes$/.test(await buildReadout()), 'the Hubble button shows Hubble, from one strut');
+  await addStrut.click();
+  await addStrut.click();
+  check(/^Hubble: 3 of 4 struts · 4 spikes$/.test(await buildReadout()) && /parallel to strut 1/.test(await build.locator('.af-note').textContent()), 'Hubble’s third strut is parallel to its first: still 4 spikes');
+  await build.locator('button', { hasText: 'Roman' }).click();
+  check(/^Roman: 6 of 6 struts · 12 spikes$/.test(await buildReadout()), 'back on Roman, its six struts are as they were');
 
   const mirrors = art.locator('[data-figure=mirrors]');
   await mirrors.scrollIntoViewIfNeeded();

@@ -1,9 +1,11 @@
 /**
- * A telescope's struts added one at a time, with the star each set makes.
- * The slider and arrow buttons step through it; drag a strut in the opening
- * to turn it and see its spikes turn with it (it snaps parallel to another
- * strut when it comes close, so their spikes overlap). Reset puts the struts
- * back where the telescope has them.
+ * Telescopes' struts added one at a time, with the star each set makes. Pick
+ * a telescope (Roman, Hubble), then Add strut and Remove strut; it opens with
+ * one strut, so the reader sees a strut and its two spikes straight away.
+ * Drag a strut by its handle to turn it and see its spikes turn with it (it
+ * snaps parallel to another strut when it comes close, so their spikes
+ * overlap). Reset puts the struts back where the telescope has them. Each
+ * telescope keeps its own count and strut positions while the other is shown.
  */
 import type { LightId, PresetId, PsfResult, Strut, TelescopeConfig } from '../config/types';
 import { PRESETS } from '../config/presets';
@@ -14,13 +16,31 @@ import { rimPoint } from '../app/strutEditor';
 import { ARTICLE_PSF_OPTIONS, ReplacedError, psfQueue } from './psfQueue';
 import { StarView } from './starView';
 import { HANDLE_R, PupilDrawing, PUPIL_HALF, handlePoint } from './pupil';
-import { button, el, watchOnScreen } from './dom';
+import { button, el, toggleGroup, watchOnScreen } from './dom';
+
+export interface StrutBuildScope {
+  preset: PresetId;
+  /** The telescope's name, for the buttons and the text. */
+  name: string;
+}
 
 export interface StrutBuildOptions {
-  preset: PresetId;
-  /** The telescope's name, for the text. */
-  name: string;
+  /** The telescopes to choose between; the first is shown first. */
+  scopes: StrutBuildScope[];
   light?: LightId;
+  /** Struts on show to begin with. */
+  start?: number;
+}
+
+/** One telescope's state: its struts where it has them, as the reader has them, and how many are on show. */
+interface ScopeState {
+  name: string;
+  base: TelescopeConfig;
+  original: Strut[];
+  struts: Strut[];
+  frame: number;
+  psfs: (PsfResult | undefined)[];
+  fetched: boolean;
 }
 
 /** Spike ticks for the highlighted strut, on the (always dark) star image. */
@@ -50,23 +70,19 @@ function segmentDistance(p: { x: number; y: number }, a: { x: number; y: number 
 
 export class StrutBuildFigure {
   readonly element: HTMLDivElement;
-  private readonly base: TelescopeConfig;
-  /** The struts where the telescope has them, in the order they are added. */
-  private readonly original: Strut[];
-  /** The struts as they are now (the reader may have turned some). */
-  private struts: Strut[];
-  private readonly name: string;
+  private readonly scopes: ScopeState[];
+  /** The telescope on show. */
+  private scope: ScopeState;
   private readonly options;
-  private frame = 0;
+  private onScreen = false;
   /** The strut the reader last turned, highlighted in place of the newest; null for the newest. */
   private active: number | null = null;
   private drag: { index: number; pointerId: number; startPointer: number; startAngle: number } | null = null;
-  private fetched = false;
-  /** Each frame's star with the struts in their original places, kept here so the shared cache can't take them away. */
-  private readonly psfs: (PsfResult | undefined)[] = [];
   private readonly pupil: PupilDrawing;
   private readonly star: StarView;
-  private readonly slider: HTMLInputElement;
+  private readonly scopeGroup;
+  private readonly addBtn: HTMLButtonElement;
+  private readonly removeBtn: HTMLButtonElement;
   private readonly readout: HTMLElement;
   private readonly note: HTMLElement;
   private readonly resetBtn: HTMLButtonElement;
@@ -74,35 +90,40 @@ export class StrutBuildFigure {
   private readonly grabs: HTMLDivElement;
 
   constructor(opts: StrutBuildOptions) {
-    this.base = PRESETS[opts.preset].config;
-    this.name = opts.name;
-    // Add the struts in order around the opening, counter-clockwise from the right.
-    this.original = [...this.base.struts].sort((a, b) => rimPoint(a).angle - rimPoint(b).angle);
-    this.struts = this.original.map((s) => ({ ...s }));
+    this.scopes = opts.scopes.map(({ preset, name }) => {
+      const base = PRESETS[preset].config;
+      // Add the struts in order around the opening, counter-clockwise from the right.
+      const original = [...base.struts].sort((a, b) => rimPoint(a).angle - rimPoint(b).angle);
+      return {
+        name,
+        base,
+        original,
+        struts: original.map((s) => ({ ...s })),
+        frame: Math.min(original.length, opts.start ?? 1),
+        psfs: [],
+        fetched: false,
+      };
+    });
+    this.scope = this.scopes[0];
     this.options = { ...ARTICLE_PSF_OPTIONS, bandwidth: LIGHTS[opts.light ?? 'filter'].bandwidth };
 
     this.element = el('div', 'af-build');
 
-    const controls = el('div', 'af-controls af-controls-top');
-    const back = button('←', () => this.go(this.frame - 1));
-    back.setAttribute('aria-label', 'Remove the last strut');
-    const next = button('→', () => this.go(this.frame + 1));
-    next.setAttribute('aria-label', 'Add the next strut');
-    this.slider = el('input', 'af-slider');
-    this.slider.type = 'range';
-    this.slider.min = '0';
-    this.slider.max = String(this.original.length);
-    this.slider.step = '1';
-    this.slider.setAttribute('aria-label', `Struts in ${opts.name}`);
-    this.slider.addEventListener('input', () => this.go(Number(this.slider.value)));
+    const controls = el('div', 'af-controls af-controls-top af-controls-wrap');
+    this.scopeGroup = toggleGroup(
+      'Telescope',
+      this.scopes.map((s, i) => ({ id: String(i), text: s.name })),
+      (id) => this.setScope(Number(id)),
+    );
+    this.removeBtn = button('− Remove strut', () => this.go(this.frame - 1));
+    this.addBtn = button('+ Add strut', () => this.go(this.frame + 1), 'btn btn-primary');
     this.readout = el('span', 'af-readout');
     this.resetBtn = button('Reset positions', () => this.reset());
-    this.resetBtn.setAttribute('aria-label', `Put ${opts.name}’s struts back where they are on the telescope`);
-    this.resetBtn.hidden = true;
-    controls.append(back, this.slider, next, this.readout, this.resetBtn);
+    if (this.scopes.length > 1) controls.append(this.scopeGroup.element);
+    controls.append(this.removeBtn, this.addBtn, this.readout, this.resetBtn);
 
-    this.pupil = new PupilDrawing(`${opts.name}'s opening`);
-    this.star = new StarView({ label: `A star through ${opts.name}` });
+    this.pupil = new PupilDrawing('The opening');
+    this.star = new StarView({ label: 'A star' });
     const views = el('div', 'af-pair');
     const left = el('figure', 'af-panel');
     // The drawing, with an invisible grab target over each strut's handle: HTML, because browsers
@@ -110,7 +131,7 @@ export class StrutBuildFigure {
     this.wrap = el('div', 'af-pupil-wrap');
     this.grabs = el('div', 'af-grabs');
     this.wrap.append(this.pupil.element, this.grabs);
-    left.append(this.wrap, el('figcaption', '', 'The opening, as the star sees it. Drag a strut by its handle to turn it.'));
+    left.append(this.wrap, el('figcaption', '', 'The opening, as the star sees it'));
     const right = el('figure', 'af-panel');
     right.append(this.star.element, el('figcaption', '', 'The star it makes'));
     views.append(left, right);
@@ -131,18 +152,48 @@ export class StrutBuildFigure {
     svg.addEventListener('keydown', this.onKey);
 
     watchOnScreen(this.element, (v) => {
+      this.onScreen = v;
       if (v) this.prefetch();
     });
     this.render();
   }
 
-  private config(k = this.frame): TelescopeConfig {
-    return sanitizeConfig({ ...this.base, struts: this.struts.slice(0, k) });
+  // The telescope on show's state, under the names the rest of the figure uses.
+  private get name(): string {
+    return this.scope.name;
+  }
+  private get base(): TelescopeConfig {
+    return this.scope.base;
+  }
+  private get original(): Strut[] {
+    return this.scope.original;
+  }
+  private get struts(): Strut[] {
+    return this.scope.struts;
+  }
+  private set struts(s: Strut[]) {
+    this.scope.struts = s;
+  }
+  private get frame(): number {
+    return this.scope.frame;
+  }
+  private set frame(k: number) {
+    this.scope.frame = k;
+  }
+  private get psfs(): (PsfResult | undefined)[] {
+    return this.scope.psfs;
   }
 
-  /** Whether any strut has been turned (Reset shows). */
-  private get moved(): boolean {
-    return !sameAngles(this.struts, this.original);
+  private setScope(i: number): void {
+    if (this.scopes[i] === this.scope || this.drag) return;
+    this.scope = this.scopes[i];
+    this.active = null;
+    if (this.onScreen) this.prefetch();
+    this.render();
+  }
+
+  private config(k = this.frame): TelescopeConfig {
+    return sanitizeConfig({ ...this.base, struts: this.struts.slice(0, k) });
   }
 
   /** Whether a strut on show in frame k has been turned (its kept star no longer applies). */
@@ -171,7 +222,7 @@ export class StrutBuildFigure {
     this.struts = this.original.map((s) => ({ ...s }));
     this.active = null;
     this.render();
-    if (hadFocus) this.pupil.element.focus();
+    if (hadFocus) (this.frame < this.original.length ? this.addBtn : this.removeBtn).focus();
   }
 
   /** Turn strut i to `angle`, snapping it parallel to another strut on show if it is within `snap` degrees. */
@@ -193,14 +244,17 @@ export class StrutBuildFigure {
 
   /** Compute every frame's star (struts where the telescope has them), once the figure is first on screen. */
   private prefetch(): void {
-    if (this.fetched) return;
-    this.fetched = true;
-    for (let k = 0; k <= this.original.length; k++) {
-      const c = sanitizeConfig({ ...this.base, struts: this.original.slice(0, k) });
+    const scope = this.scope;
+    if (scope.fetched) return;
+    scope.fetched = true;
+    // The opening frame first, then the rest.
+    const order = [scope.frame, ...scope.original.map((_, k) => k), scope.original.length].filter((k, i, a) => a.indexOf(k) === i);
+    for (const k of order) {
+      const c = sanitizeConfig({ ...scope.base, struts: scope.original.slice(0, k) });
       psfQueue.compute({}, c, this.options).then(
         (psf) => {
-          this.psfs[k] = psf;
-          if (k === this.frame && !this.movedIn(k)) this.render();
+          scope.psfs[k] = psf;
+          if (scope === this.scope && k === this.frame && !this.movedIn(k)) this.render();
         },
         () => {},
       );
@@ -210,12 +264,11 @@ export class StrutBuildFigure {
   private render(): void {
     const k = this.frame;
     const config = this.config();
-    const moved = this.moved;
     const turned = this.movedIn(k);
     const hi = this.highlight;
     this.pupil.render(config, hi);
     this.placeGrabs(config);
-    this.renderControls(config, moved);
+    this.renderControls(config, turned);
     const spikes = 2 * spikeDirections(config).length;
     this.pupil.label = `${this.name}'s opening with ${plural(k, 'strut')} of ${this.original.length}${k ? '. Drag a strut, or use the arrow keys, to turn it' : ''}`;
     this.star.label = `A star through ${this.name}'s opening with ${plural(k, 'strut')}: ${plural(spikes, 'spike')}`;
@@ -233,9 +286,10 @@ export class StrutBuildFigure {
       return;
     }
     if (!psfQueue.has(config, this.options)) this.star.setStatus('Computing…');
+    const scope = this.scope;
     psfQueue.compute(this, config, this.options).then(
       (psf) => {
-        if (!turned) this.psfs[k] = psf;
+        if (!turned) scope.psfs[k] = psf;
         const current = this.config();
         if (JSON.stringify(current) !== JSON.stringify(config)) {
           // A drag moved on: show this one while the latest computes (not if the latest is already shown).
@@ -264,13 +318,24 @@ export class StrutBuildFigure {
     });
   }
 
-  private renderControls(config: TelescopeConfig, moved: boolean): void {
+  /** `turned`: a strut on show is out of place, so Reset shows. */
+  private renderControls(config: TelescopeConfig, turned: boolean): void {
     const k = this.frame;
-    if (this.slider.value !== String(k)) this.slider.value = String(k);
+    const n = this.original.length;
     const spikes = 2 * spikeDirections(config).length;
-    this.slider.setAttribute('aria-valuetext', `${plural(k, 'strut')}, ${plural(spikes, 'spike')}`);
-    this.readout.textContent = `${k} of ${plural(this.original.length, 'strut')} · ${plural(spikes, 'spike')}`;
-    this.resetBtn.hidden = !moved;
+    this.scopeGroup.set(String(this.scopes.indexOf(this.scope)));
+    this.readout.textContent = `${this.name}: ${k} of ${plural(n, 'strut')} · ${plural(spikes, 'spike')}`;
+    // Keep focus on the page when a button it was on is disabled.
+    const focused = document.activeElement;
+    this.addBtn.disabled = k >= n;
+    this.removeBtn.disabled = k <= 0;
+    if (focused === this.addBtn && this.addBtn.disabled) this.removeBtn.focus();
+    if (focused === this.removeBtn && this.removeBtn.disabled) this.addBtn.focus();
+    this.addBtn.setAttribute('aria-label', `Add one of ${this.name}’s struts`);
+    this.removeBtn.setAttribute('aria-label', `Remove the last of ${this.name}’s struts`);
+    this.resetBtn.setAttribute('aria-label', `Put ${this.name}’s struts back where they are on the telescope`);
+    // Hidden but still taking its room, so the row doesn't reflow (and move the drawing) mid-drag.
+    this.resetBtn.style.visibility = turned ? '' : 'hidden';
   }
 
   /** What the highlighted strut does. */

@@ -50,8 +50,13 @@ export class ArticleTab {
     if (!panel) throw new Error('missing #panel-article');
 
     const mounts: Record<string, () => Element> = {
-      'build-roman': () => new StrutBuildFigure({ preset: 'roman', name: 'Roman' }).element,
-      'build-hubble': () => new StrutBuildFigure({ preset: 'hubble', name: 'Hubble' }).element,
+      'build-struts': () =>
+        new StrutBuildFigure({
+          scopes: [
+            { preset: 'roman', name: 'Roman' },
+            { preset: 'hubble', name: 'Hubble' },
+          ],
+        }).element,
       mirrors: () =>
         new MirrorShapesFigure({
           shapes: ['circle', 'square', 'hexagon', 'jwst'],

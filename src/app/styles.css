@@ -760,6 +760,10 @@ body {
 .af-controls { display: flex; align-items: center; gap: 8px 10px; margin-top: 12px; font-size: 15px; }
 .af-controls-wrap { flex-wrap: wrap; }
 .af-controls-top { margin: 0 0 12px; }
+.af-build .af-controls-top > .btn-group { margin-right: 14px; }
+/* A figure's title, above it. */
+.article-figure > figcaption.af-figure-title { display: flex; flex-direction: column; gap: 2px; margin: 0 0 12px; text-align: left; }
+.af-figure-title strong { font-size: 1.05em; color: var(--fg); }
 .af-pupil-drag.over-strut { cursor: grab; }
 /* A finger on a strut or its handle turns it instead of scrolling the page. */
 .af-pupil-wrap { position: relative; }
