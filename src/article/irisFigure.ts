@@ -29,6 +29,8 @@ export class IrisFigure {
   constructor() {
     this.element = el('div', 'af-iris');
     this.editor = new IrisEditor({ onRotor: (r) => this.setRotor(r) });
+    this.editor.showHandles = true;
+    this.editor.element.classList.add('af-grab-hint');
     this.star = new StarView({
       label: 'The sun through the iris',
       unit: 'µm',
@@ -36,7 +38,7 @@ export class IrisFigure {
     });
     const views = el('div', 'af-pair');
     const left = el('figure', 'af-panel af-panel-iris');
-    left.append(this.editor.element, el('figcaption', '', 'The iris, seen from behind the lens. Drag it toward the centre to close it.'));
+    left.append(this.editor.element, el('figcaption', '', 'The iris, seen from behind the lens. Drag a blade’s handle toward the centre to close it.'));
     const right = el('figure', 'af-panel');
     right.append(this.star.element, el('figcaption', '', 'A bright light through it, in white light'));
     views.append(left, right);

@@ -608,6 +608,7 @@ try {
   const irisFig = art.locator('[data-figure=iris]');
   await irisFig.scrollIntoViewIfNeeded();
   check(/f\/1\.80 · 12 spikes/.test(await irisFig.locator('.af-readout').textContent()), 'the iPhone iris figure opens at f/1.8 with 12 spikes');
+  check((await irisFig.locator('.af-handle').count()) === 6, 'each of the iris’s six blades has a grab handle');
   await irisFig.locator('button', { hasText: 'f/4' }).click();
   check(/f\/4\.00 · 6 spikes/.test(await irisFig.locator('.af-readout').textContent()), 'at f/4 it has 6');
   check((await art.locator('[data-figure=blade] svg .af-blade-edge').count()) === 2, 'the blade drawing marks its two straight segments');

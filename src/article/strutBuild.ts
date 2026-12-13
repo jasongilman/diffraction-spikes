@@ -122,7 +122,7 @@ export class StrutBuildFigure {
     this.pupil.showHandles = true;
     const svg = this.pupil.element;
     // The handles pulse gently until the reader first turns a strut.
-    svg.classList.add('af-pupil-drag', 'af-pupil-hint');
+    svg.classList.add('af-pupil-drag', 'af-grab-hint');
     svg.tabIndex = 0;
     this.wrap.addEventListener('pointerdown', this.onPointerDown);
     this.wrap.addEventListener('pointermove', this.onPointerMove);
@@ -186,7 +186,7 @@ export class StrutBuildFigure {
       }
     }
     this.struts[i] = { ...this.struts[i], angle: normalizeAngle(a) };
-    this.pupil.element.classList.remove('af-pupil-hint');
+    this.pupil.element.classList.remove('af-grab-hint');
     this.active = i;
     this.render();
   }
