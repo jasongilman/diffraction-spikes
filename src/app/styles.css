@@ -707,7 +707,8 @@ body {
 .article-embed .tab-only { display: none !important; }
 .article-embed .orbit-slider.article-only { display: flex !important; }
 .article-embed .strut-article-note.article-only { display: block !important; }
-.article-embed .strut-views:is([data-step="1"], [data-step="2"]) .orbit-slider.article-only { display: none !important; }
+.article-embed .strut-views:is([data-step="1"], [data-step="2"]) .orbit-slider.article-only,
+.article-embed .strut-scene-box.unsupported .orbit-slider.article-only { display: none !important; }
 .article-embed .strut-views[data-step="5"] .orbit-slider.article-only { box-shadow: 0 0 0 2px var(--accent); }
 .strut-article-note { margin: 6px 0 0; font-size: 0.88em; color: var(--muted); line-height: 1.45; }
 .article-embed-figure > figcaption { max-width: 760px; margin-left: auto; margin-right: auto; }

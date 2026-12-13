@@ -246,6 +246,8 @@ export class StrutScene {
    * article, where turning the strut stands for rotating the whole system in front of a still camera.
    */
   followStrut = true;
+  /** The strut angle the along/across views were last framed for, used when they don't follow it. */
+  private poseAngle = 0;
   private palette: Palette;
 
   private angle = 30;
@@ -484,6 +486,7 @@ export class StrutScene {
     if (!this.renderer) return;
     this.preset = p;
     this.userMoved = false;
+    this.poseAngle = this.angle;
     const to = this.presetPose();
     if (this.reducedMotion) this.jumpTo(to);
     else this.tween.start({ position: this.camera.position.clone(), target: this.controls!.target.clone() }, to, performance.now());
@@ -812,7 +815,8 @@ export class StrutScene {
   private presetPose(): CameraPose {
     const { starX, beamStartX, strutX, lensX, screenX, screenHalf, lensRadius } = STRUT_SCENE;
     const aspect = this.viewWidth / this.viewHeight;
-    const { ux, uy, nx, ny } = strutAxes(this.angle);
+    // Re-framed on a resize: in the article (followStrut off) keep the angle the view was set for.
+    const { ux, uy, nx, ny } = strutAxes(this.followStrut ? this.angle : this.poseAngle);
     const sideways = (dx: number, py: number, pz: number): Vector3 => {
       // A direction mostly along a pupil vector (world (0, py, pz)). With y up, the screen
       // is on the right (the light travels left to right) only if the camera is on the +z

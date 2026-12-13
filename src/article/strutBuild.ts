@@ -140,8 +140,19 @@ export class StrutBuildFigure {
     return sanitizeConfig({ ...this.base, struts: this.struts.slice(0, k) });
   }
 
+  /** Whether any strut has been turned (Reset shows). */
   private get moved(): boolean {
     return !sameAngles(this.struts, this.original);
+  }
+
+  /** Whether a strut on show in frame k has been turned (its kept star no longer applies). */
+  private movedIn(k: number): boolean {
+    return !sameAngles(this.struts.slice(0, k), this.original.slice(0, k));
+  }
+
+  /** The current frame's star, if it is already to hand. */
+  private haveCurrent(config: TelescopeConfig): boolean {
+    return (!this.movedIn(this.frame) && !!this.psfs[this.frame]) || psfQueue.has(config, this.options);
   }
 
   /** The strut drawn in the highlight colour: the one last turned, else the newest. */
@@ -188,7 +199,7 @@ export class StrutBuildFigure {
       psfQueue.compute({}, c, this.options).then(
         (psf) => {
           this.psfs[k] = psf;
-          if (k === this.frame && !this.moved) this.render();
+          if (k === this.frame && !this.movedIn(k)) this.render();
         },
         () => {},
       );
@@ -199,6 +210,7 @@ export class StrutBuildFigure {
     const k = this.frame;
     const config = this.config();
     const moved = this.moved;
+    const turned = this.movedIn(k);
     const hi = this.highlight;
     this.pupil.render(config, hi);
     this.renderControls(config, moved);
@@ -212,7 +224,7 @@ export class StrutBuildFigure {
     this.note.setAttribute('aria-live', this.drag ? 'off' : 'polite');
     this.note.textContent = this.explain(config);
 
-    const have = moved ? undefined : this.psfs[k];
+    const have = turned ? undefined : this.psfs[k];
     if (have) {
       this.star.setStatus('');
       this.star.show(have);
@@ -221,11 +233,11 @@ export class StrutBuildFigure {
     if (!psfQueue.has(config, this.options)) this.star.setStatus('Computing…');
     psfQueue.compute(this, config, this.options).then(
       (psf) => {
-        if (!moved) this.psfs[k] = psf;
+        if (!turned) this.psfs[k] = psf;
         const current = this.config();
         if (JSON.stringify(current) !== JSON.stringify(config)) {
-          // A drag moved on: show this one while the latest computes.
-          if (!psfQueue.has(current, this.options)) this.star.show(psf);
+          // A drag moved on: show this one while the latest computes (not if the latest is already shown).
+          if (!this.haveCurrent(current)) this.star.show(psf);
           return;
         }
         this.star.setStatus('');

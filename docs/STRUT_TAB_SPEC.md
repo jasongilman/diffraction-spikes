@@ -228,3 +228,13 @@ Choosing it before step 3 goes to step 3; going back before step 3 turns it off.
 - The pink ticks marking the fan's edges are drawn on the flat image only; the 3D screen's texture
   is the same image without them (on the screen they looked like stray pink bars).
 - On narrow screens the tab bar scrolls sideways instead of wrapping.
+
+## In the article
+
+The Article tab embeds this tab's sections (src/article/articleTab.ts moves them in) with fewer
+controls: `.tab-only` elements are hidden there and `.article-only` ones shown (styles.css), and
+`StrutTab.setInArticle` switches the texts. The article keeps the walkthrough, the 3D view and the
+image on the screen. In place of the turn and tilt sliders it has, from step 3, a Rotate slider on
+the right edge (the whole system about the light's path: it sets the strut angle, while the camera
+stays put, `StrutScene.followStrut = false`) and a Strut width slider on the bottom edge. It has no
+camera or Show buttons, opening view, strut controls or pink ticks on the image.

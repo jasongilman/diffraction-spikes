@@ -60,7 +60,9 @@ const STEPS: Record<StrutStep, StepInfo> = {
 const LAST_STEP = 5;
 
 /** Step texts that differ in the article, which has Rotate and Strut width sliders on the 3D view in place of the tab's controls. */
+const ARTICLE_STEP_TITLE: Partial<Record<StrutStep, string>> = { 5: 'Rotate it, thin it' };
 const ARTICLE_STEP_TEXT: Partial<Record<StrutStep, string>> = {
+  3: 'Put a strut across the opening. It casts a thin shadow: a strip missing from every wavefront. That strip diffracts: light spreads out from it sideways, at right angles to the strut, as a flat fan (pink). The view starts out looking along the strut, so the fan faces you.',
   5: 'Rotate the whole system with the Rotate slider: the strut, its fan and the spike turn together, always 90° apart. Make the strut thinner with the Strut width slider: the fan opens wider and the spike grows longer, but fainter, because a thinner strut blocks less light.',
 };
 
@@ -507,7 +509,7 @@ export class StrutTab {
 
   private renderControls(): void {
     const info = STEPS[this.step];
-    $('strut-step-title').textContent = `Step ${this.step} of ${LAST_STEP}: ${info.title}`;
+    $('strut-step-title').textContent = `Step ${this.step} of ${LAST_STEP}: ${(this.inArticle && ARTICLE_STEP_TITLE[this.step]) || info.title}`;
     $('strut-step-text').textContent = (this.inArticle && ARTICLE_STEP_TEXT[this.step]) || info.text;
     $<HTMLButtonElement>('strut-back').disabled = this.step === 1;
     $<HTMLButtonElement>('strut-next').disabled = this.step === LAST_STEP;
@@ -533,7 +535,7 @@ export class StrutTab {
     widthEdge.setAttribute('aria-valuetext', `${this.width} of the opening’s radius`);
     $('strut-article-note').textContent =
       this.step >= 3
-        ? 'A thinner strut makes a wider fan and a longer, fainter spike. Drag the view to look around.'
+        ? 'Rotate and Strut width are on the edges of the view. Drag the view to look around.'
         : 'Drag the view to look around; scroll or pinch to zoom.';
 
     const spread = spreadLambdaD(this.width);
