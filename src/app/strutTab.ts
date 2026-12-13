@@ -59,6 +59,13 @@ const STEPS: Record<StrutStep, StepInfo> = {
 };
 const LAST_STEP = 5;
 
+/** Step texts that differ in the article, which has Rotate and Strut width sliders on the 3D view in place of the tab's controls. */
+const ARTICLE_STEP_TITLE: Partial<Record<StrutStep, string>> = { 5: 'Rotate it, thin it' };
+const ARTICLE_STEP_TEXT: Partial<Record<StrutStep, string>> = {
+  3: 'Put a strut across the opening. It casts a thin shadow: a strip missing from every wavefront. That strip diffracts: light spreads out from it sideways, at right angles to the strut, as a flat fan (pink). The view starts out looking along the strut, so the fan faces you.',
+  5: 'Rotate the whole system with the Rotate slider: the strut, its fan and the spike turn together, always 90° apart. Make the strut thinner with the Strut width slider: the fan opens wider and the spike grows longer, but fainter, because a thinner strut blocks less light.',
+};
+
 const CAMERA_NOTES: Record<StrutCamera, string> = {
   overview: 'The whole path, from the star on the left to the screen on the right.',
   along: 'Looking along the strut: the fan faces you, opening out from the strut and closing onto the spike.',
@@ -112,6 +119,8 @@ export class StrutTab {
   private onScreen = true;
   private readonly reducedMotion: boolean;
   private theme: ThemeMode;
+  /** In the article: a simpler set of controls (see the .tab-only and .article-only rules in styles.css). */
+  private inArticle = false;
 
   private scene: StrutScene | null = null;
   private psf: PsfClient | null = null;
@@ -199,17 +208,26 @@ export class StrutTab {
     for (const b of document.querySelectorAll<HTMLButtonElement>('[data-strut-show]')) {
       b.addEventListener('click', () => this.setStrutOnly(b.dataset.strutShow === 'strut'));
     }
+    // In the article: Rotate (the whole system, about the light's path: the strut's angle) and
+    // Strut width, on the 3D view's edges.
+    const rotate = $<HTMLInputElement>('strut-rotate');
+    rotate.addEventListener('input', () => this.setAngle(Number(rotate.value)));
+    const widthEdge = $<HTMLInputElement>('strut-width-edge');
+    widthEdge.max = String(SLIDER_MAX);
+    widthEdge.addEventListener('input', () => this.setWidth(sliderToWidth(Number(widthEdge.value))));
     // Turn and tilt sliders on the 3D view's edges; they follow the camera however it moves.
     const turn = $<HTMLInputElement>('strut-turn');
     const tilt = $<HTMLInputElement>('strut-tilt');
     const orbit = () => this.scene?.setOrbit(Number(turn.value), Number(tilt.value));
     turn.addEventListener('input', orbit);
     tilt.addEventListener('input', orbit);
-    $('strut-pause').addEventListener('click', () => {
+    const togglePause = () => {
       this.paused = !this.paused;
       this.scene?.setPaused(this.paused);
       this.renderControls();
-    });
+    };
+    $('strut-pause').addEventListener('click', togglePause);
+    $('strut-pause-mini').addEventListener('click', togglePause);
 
     // Watch the 3D view itself: in the article its section has no box of its own (display: contents).
     watchVisibility($('strut-scene-box'), (v) => {
@@ -234,6 +252,17 @@ export class StrutTab {
   setTheme(t: ThemeMode): void {
     this.theme = t;
     this.scene?.setTheme(t);
+  }
+
+  /** Whether the tab's sections are in the article (which shows fewer controls) or in the tab. */
+  setInArticle(on: boolean): void {
+    if (on === this.inArticle) return;
+    this.inArticle = on;
+    if (this.scene) this.scene.followStrut = !on;
+    // The article has no button to turn this off.
+    if (on && this.strutOnly) this.setStrutOnly(false);
+    this.renderControls();
+    this.drawImage();
   }
 
   // ---------------------------------------------------------------- state
@@ -309,6 +338,7 @@ export class StrutTab {
       return;
     }
     scene.setPaused(this.paused);
+    scene.followStrut = !this.inArticle;
     scene.setStrut(this.angle, this.width);
     scene.setStep(this.step, this.camera ?? STEPS[this.step].camera);
     scene.setImage(this.screenCanvas);
@@ -421,12 +451,12 @@ export class StrutTab {
     ctx.restore();
     this.scene?.imageChanged();
 
-    // The flat view: the same image, with ticks where the fan's edges land (steps 3+).
+    // The flat view: the same image, with ticks where the fan's edges land (steps 3+; not in the article).
     const flat = this.imageCanvas.getContext('2d');
     if (!flat) return;
     flat.clearRect(0, 0, n, n);
     flat.drawImage(c, 0, 0);
-    if (this.step >= 3) {
+    if (this.step >= 3 && !this.inArticle) {
       const ctx = flat;
       const { nx, ny } = strutAxes(this.angle);
       const r = (fanReach(this.width) * h) / 1;
@@ -481,8 +511,8 @@ export class StrutTab {
 
   private renderControls(): void {
     const info = STEPS[this.step];
-    $('strut-step-title').textContent = `Step ${this.step} of ${LAST_STEP}: ${info.title}`;
-    $('strut-step-text').textContent = info.text;
+    $('strut-step-title').textContent = `Step ${this.step} of ${LAST_STEP}: ${(this.inArticle && ARTICLE_STEP_TITLE[this.step]) || info.title}`;
+    $('strut-step-text').textContent = (this.inArticle && ARTICLE_STEP_TEXT[this.step]) || info.text;
     $<HTMLButtonElement>('strut-back').disabled = this.step === 1;
     $<HTMLButtonElement>('strut-next').disabled = this.step === LAST_STEP;
     for (const b of document.querySelectorAll<HTMLButtonElement>('.strut-dot')) {
@@ -499,6 +529,16 @@ export class StrutTab {
     const widthInput = $<HTMLInputElement>('one-strut-width');
     widthInput.value = String(widthToSlider(this.width));
     $('one-strut-width-value').textContent = `${this.width} R`;
+    const rotate = $<HTMLInputElement>('strut-rotate');
+    rotate.value = String(this.angle > 90 ? this.angle - 180 : this.angle);
+    rotate.setAttribute('aria-valuetext', `strut at ${this.angle}°, spike at ${(this.angle + 90) % 180}°`);
+    const widthEdge = $<HTMLInputElement>('strut-width-edge');
+    widthEdge.value = String(widthToSlider(this.width));
+    widthEdge.setAttribute('aria-valuetext', `${this.width} of the opening’s radius`);
+    $('strut-article-note').textContent =
+      this.step >= 3
+        ? 'Rotate and Strut width are on the edges of the view. Drag the view to look around.'
+        : 'Drag the view to look around; scroll or pinch to zoom.';
 
     const spread = spreadLambdaD(this.width);
     const widthM = (this.width * REAL.diameterM) / 2;
@@ -527,8 +567,14 @@ export class StrutTab {
           ? 'The image on the screen, computed (log scale): the star as a dot with faint rings.'
           : this.strutOnly
             ? 'Only the light the strut spreads, computed (log scale, same brightness scale as the full image): the spike on its own. Pink ticks: where the fan’s edges land.'
-            : 'The image on the screen, computed (log scale). Pink ticks: where the fan’s edges land.';
+            : this.inArticle
+              ? 'The image on the screen, computed (log scale): the spike runs at right angles to the strut.'
+              : 'The image on the screen, computed (log scale). Pink ticks: where the fan’s edges land.';
     $('strut-pause').textContent = this.paused ? 'Play motion' : 'Pause motion';
+    const mini = $('strut-pause-mini');
+    mini.textContent = this.paused ? '▶' : '❚❚';
+    mini.setAttribute('aria-label', this.paused ? 'Play motion' : 'Pause motion');
+    mini.title = this.paused ? 'Play motion' : 'Pause motion';
 
     // The opening panel.
     this.strutRect.setAttribute('transform', `rotate(${this.angle})`);

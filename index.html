@@ -132,8 +132,9 @@
       <figure class="article-figure article-embed-figure">
         <div class="article-embed" data-embed="strut"></div>
         <figcaption>
-          One strut, followed from the star to the image. Step through it, turn the view, and drag the
-          strut. Also on the <a href="#strut" data-goto-tab="strut">One strut</a> tab.
+          One strut, followed from the star to the image. Step through it; from step 3, rotate the
+          whole system and change the strut’s width. More controls on the
+          <a href="#strut" data-goto-tab="strut">One strut</a> tab.
         </figcaption>
       </figure>
 
@@ -169,12 +170,6 @@
         Roman has six struts holding its secondary mirror. Each strut causes two spikes, on opposite
         sides of the star’s center, so six struts make 12.
       </p>
-
-      <figure class="article-figure">
-        <div data-figure="build-roman"></div>
-        <figcaption>Roman’s six struts, added one at a time.</figcaption>
-      </figure>
-
       <p>
         If the struts had been exactly opposite each other, their spikes would overlap and you would see
         six. Hubble is built that way. It has four struts in a cross, and opposite struts line up, so
@@ -182,8 +177,11 @@
       </p>
 
       <figure class="article-figure">
-        <div data-figure="build-hubble"></div>
-        <figcaption>Hubble’s four struts, added one at a time.</figcaption>
+        <figcaption class="af-figure-title">
+          <strong>Each strut adds two spikes</strong>
+          <span>Add Roman’s or Hubble’s struts one at a time, and drag a strut’s handle to turn it.</span>
+        </figcaption>
+        <div data-figure="build-struts"></div>
       </figure>
 
       <p>
@@ -193,12 +191,6 @@
         usually mix many wavelengths, and because each wavelength makes rings of a different size, they
         blur together.
       </p>
-
-      <figure class="article-figure">
-        <div data-figure="circle"></div>
-        <figcaption>A round mirror with nothing in front of it, in one wavelength and in many.</figcaption>
-      </figure>
-
       <p>
         Straight edges, like those on a hexagonal or square mirror, make the pattern much more
         noticeable. JWST’s diffraction pattern is wild. Its primary mirror is made of 18 hexagonal
@@ -209,8 +201,8 @@
       <figure class="article-figure">
         <div data-figure="mirrors"></div>
         <figcaption>
-          The star each mirror shape makes. Pick a shape, and how wide a band of wavelengths the light
-          has.
+          The star each mirror shape makes, with nothing in front of the mirror. Start with the circle,
+          then try the straight edges, in one wavelength and in many.
         </figcaption>
       </figure>
 
@@ -265,7 +257,7 @@
         <div data-figure="iris"></div>
         <figcaption>
           The iPhone 18 Pro’s iris, traced from iFixit’s teardown. Pick one of the Camera app’s
-          apertures, or drag the iris. More on the <a href="#camera" data-goto-tab="camera">Camera</a>
+          apertures, or drag a blade’s handle toward the centre to close it. More on the <a href="#camera" data-goto-tab="camera">Camera</a>
           tab.
         </figcaption>
       </figure>
@@ -790,20 +782,32 @@
           aria-label="3D view, not to scale: starlight travels left to right through a round opening with one strut across it, then a lens, onto a screen. The strut spreads light into a flat fan at right angles to itself, which the lens turns into a spike through the star.">
           <div class="scene-host" id="strut-scene-host"></div>
           <div class="scene-label strut-scene-label" aria-hidden="true">Not to scale · angles exaggerated</div>
-          <div class="orbit-slider orbit-turn">
+          <div class="orbit-slider orbit-turn tab-only">
             <label for="strut-turn">Turn</label>
             <input type="range" id="strut-turn" min="-180" max="180" step="1" value="0" />
           </div>
-          <div class="orbit-slider orbit-tilt">
+          <div class="orbit-slider orbit-tilt tab-only">
             <label for="strut-tilt">Tilt</label>
             <input type="range" id="strut-tilt" min="-85" max="85" step="1" value="0" />
           </div>
+          <!-- In the article, in place of the toolbar's Pause motion: a small button in the view's corner. -->
+          <button type="button" class="scene-pause article-only" id="strut-pause-mini" aria-label="Pause motion"></button>
+          <!-- In the article, in place of turn and tilt (from step 3, once there is a strut). -->
+          <div class="orbit-slider orbit-tilt orbit-rotate article-only">
+            <label for="strut-rotate">Rotate</label>
+            <input type="range" id="strut-rotate" min="-89" max="90" step="1" value="30" />
+          </div>
+          <div class="orbit-slider orbit-turn orbit-width article-only">
+            <label for="strut-width-edge">Strut width</label>
+            <input type="range" id="strut-width-edge" min="0" max="200" step="1" />
+          </div>
         </div>
-        <figcaption>
+        <figcaption class="tab-only">
           <span id="strut-camera-note" class="camera-explain" aria-live="polite"></span>
           <span>Turn and tilt the view with the sliders on its edges, or drag it; scroll or pinch to zoom.</span>
         </figcaption>
-        <div class="toolbar">
+        <p class="strut-article-note article-only" id="strut-article-note"></p>
+        <div class="toolbar tab-only">
           <span class="label">3D camera</span>
           <div class="btn-group" role="group" aria-label="3D camera">
             <button type="button" class="btn" data-strut-camera="overview" aria-pressed="true">Overview</button>
@@ -813,17 +817,17 @@
           </div>
           <button type="button" class="btn" id="strut-pause">Pause motion</button>
         </div>
-        <div class="toolbar">
+        <div class="toolbar tab-only">
           <span class="label">Show</span>
           <div class="btn-group" role="group" aria-label="Which light to show">
             <button type="button" class="btn" data-strut-show="all" aria-pressed="true">All the light</button>
             <button type="button" class="btn" data-strut-show="strut" aria-pressed="false">Only the light the strut spreads</button>
           </div>
         </div>
-        <p class="strut-show-note" id="strut-show-note" aria-live="polite"></p>
+        <p class="strut-show-note tab-only" id="strut-show-note" aria-live="polite"></p>
       </figure>
       <div class="strut-side">
-        <figure class="view strut-flat">
+        <figure class="view strut-flat tab-only">
           <div class="strut-opening" id="strut-opening"></div>
           <figcaption>The opening, as the star sees it. Drag the strut to turn it; the arrows show which way it spreads light.</figcaption>
         </figure>
@@ -837,7 +841,7 @@
       </div>
     </section>
 
-    <section class="card strut-controls" id="strut-controls" aria-label="The strut">
+    <section class="card strut-controls tab-only" id="strut-controls" aria-label="The strut">
       <div class="f-control">
         <label for="one-strut-angle">Strut angle</label>
         <input type="range" id="one-strut-angle" min="0" max="179" step="1" value="30" />

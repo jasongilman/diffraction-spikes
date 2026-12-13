@@ -14,9 +14,24 @@
  * with them. Keyboard users have the f-number slider beside it.
  */
 import type { Iris, Pt } from '../physics/iris';
+import { grabHandleParts } from './grabHandle';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const PIN_R = 0.055;
+/** Grab handles (see showHandles): radius, and how far in from the edge of a blade's visible part. */
+const HANDLE_R = 0.11;
+const HANDLE_IN = 0.24;
+
+/** Whether p is inside the closed ring (even-odd). */
+function inRing(p: Pt, ring: Pt[]): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i];
+    const [xj, yj] = ring[j];
+    if (yi > p[1] !== yj > p[1] && p[0] < ((xj - xi) * (p[1] - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
 /** Numbers each editor's clip path, so two editors on one page don't share an id. */
 let nextClipId = 1;
 
@@ -52,6 +67,11 @@ export class IrisEditor {
   private iris: Iris | null = null;
   private rotor = 0;
   private drag: { pointerId: number; r0: number; rEq0: number } | null = null;
+  private readonly handleLayer: SVGGElement;
+  /**
+   * Draw a round grab handle on each blade, near the opening, with an arrow the way it moves; they pulse gently (CSS, .af-grab-hint) until the first drag. The whole diagram drags.
+   */
+  showHandles = false;
 
   constructor(private readonly cb: IrisEditorCallbacks) {
     const root = svg('svg', { class: 'iris-editor' });
@@ -73,6 +93,7 @@ export class IrisEditor {
     this.openingPath = svg('path', { class: 'opening' });
     this.edgeLayer = svg('g', { class: 'edges' });
     this.label = svg('text', { class: 'f-label' });
+    this.handleLayer = svg('g', { class: 'af-handles' });
     root.append(
       defs,
       this.plate,
@@ -83,6 +104,7 @@ export class IrisEditor {
       this.openingPath,
       this.edgeLayer,
       this.pinLayer,
+      this.handleLayer,
       this.label,
     );
     this.element = root;
@@ -150,12 +172,58 @@ export class IrisEditor {
           : [],
       ),
     );
+    this.placeHandles(blades, iris.mech.diagram.plateR);
     const N = iris.fNumber(rotor);
     this.label.textContent = `f/${N.toFixed(2)}`;
     this.element.setAttribute(
       'aria-label',
       `The camera's iris at f/${N.toFixed(2)}, seen from behind the lens: ${iris.mech.diagram.description}. Drag toward the centre to close it, outward to open it, or use the f-number slider.`,
     );
+  }
+
+  /**
+   * One handle per blade: on the line from the centre through the blade's middle, just inside
+   * the part of the blade that is on top there (blades overlap) and inside the housing.
+   */
+  private placeHandles(blades: { outer: Pt[]; holes: Pt[][] }[], plateR: number): void {
+    if (!this.showHandles) {
+      this.handleLayer.replaceChildren();
+      return;
+    }
+    const contains = (b: { outer: Pt[]; holes: Pt[][] }, p: Pt) => inRing(p, b.outer) && !b.holes.some((h) => inRing(p, h));
+    // The blade drawn on top at p (later blades are drawn over earlier ones), or -1.
+    const top = (p: Pt) => {
+      for (let j = blades.length - 1; j >= 0; j--) if (contains(blades[j], p)) return j;
+      return -1;
+    };
+    const handles: SVGGElement[] = [];
+    blades.forEach((b, k) => {
+      const cx = b.outer.reduce((s, q) => s + q[0], 0) / b.outer.length;
+      const cy = b.outer.reduce((s, q) => s + q[1], 0) / b.outer.length;
+      const base = Math.atan2(cy, cx);
+      for (const dθ of [0, 0.15, -0.15, 0.3, -0.3]) {
+        const θ = base + dθ;
+        const rMax = plateR - HANDLE_R - 0.03;
+        let start = -1;
+        let end = -1;
+        for (let r = 0.2; r <= rMax; r += 0.01) {
+          const mine = top([r * Math.cos(θ), r * Math.sin(θ)]) === k;
+          if (mine && start < 0) start = r;
+          if (start >= 0) {
+            if (!mine) break;
+            end = r;
+          }
+        }
+        if (start < 0 || end - start < 2 * HANDLE_R) continue;
+        const r = start + Math.min(HANDLE_IN, (end - start) / 2);
+        // SVG y is down: the handle's local x points outward, the way its arrow (and the drag) runs.
+        const g = svg('g', { class: 'af-handle', transform: `translate(${r * Math.cos(θ)} ${-r * Math.sin(θ)}) rotate(${(-θ * 180) / Math.PI})` });
+        g.append(...grabHandleParts(HANDLE_R, 'x'));
+        handles.push(g);
+        return;
+      }
+    });
+    this.handleLayer.replaceChildren(...handles);
   }
 
   /** Pointer position in stop radii (page y up), or null. */
@@ -177,6 +245,7 @@ export class IrisEditor {
     this.drag = { pointerId: e.pointerId, r0: Math.hypot(p[0], p[1]), rEq0 };
     this.element.setPointerCapture(e.pointerId);
     this.element.classList.add('dragging');
+    this.element.classList.remove('af-grab-hint');
     this.cb.onDrag?.(true);
   }
 
