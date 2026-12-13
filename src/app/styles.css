@@ -664,7 +664,7 @@ body {
 
 /* Embedded sections sized to fit a laptop screen: heights follow the viewport. */
 .article-embed[data-embed="strut"] {
-  display: grid; grid-template-columns: minmax(0, 1fr) min(260px, 24vh); gap: 12px 16px; align-items: start;
+  display: grid; grid-template-columns: minmax(0, 1fr) min(320px, 34vh); gap: 12px 16px; align-items: start;
 }
 .article-embed .strut-walk { grid-column: 1 / -1; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 2px 16px; padding: 10px 14px; }
 .article-embed .strut-walk-head { display: contents; }
@@ -675,7 +675,7 @@ body {
 .article-embed .strut-views { display: contents; }
 .article-embed .strut-3d { grid-column: 1; }
 .article-embed .strut-side { grid-column: 2; grid-row: 2 / span 2; gap: 10px; }
-.article-embed .strut-scene-box { aspect-ratio: auto; height: max(220px, min(36vh, 100vh - 520px)); }
+.article-embed .strut-scene-box { aspect-ratio: auto; height: max(240px, min(46vh, 100vh - 380px)); }
 .article-embed .strut-controls { grid-column: 1; padding: 8px 14px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .article-embed .strut-controls .f-control { margin: 2px 0; }
 .article-embed .strut-readout { line-height: 1.45; }
@@ -700,6 +700,16 @@ body {
   .article-embed .strut-scene-box { height: auto; aspect-ratio: 16 / 10; }
   .article-embed .strut-controls { grid-template-columns: 1fr; }
 }
+/* In the article the One strut sections are simpler: the walkthrough, the 3D view with Rotate and
+   Strut width sliders on its edges (from step 3, once there is a strut), and the image on the screen.
+   The One strut tab keeps the rest (.tab-only). */
+.article-only { display: none !important; }
+.article-embed .tab-only { display: none !important; }
+.article-embed .orbit-slider.article-only { display: flex !important; }
+.article-embed .strut-article-note.article-only { display: block !important; }
+.article-embed .strut-views:is([data-step="1"], [data-step="2"]) .orbit-slider.article-only { display: none !important; }
+.article-embed .strut-views[data-step="5"] .orbit-slider.article-only { box-shadow: 0 0 0 2px var(--accent); }
+.strut-article-note { margin: 6px 0 0; font-size: 0.88em; color: var(--muted); line-height: 1.45; }
 .article-embed-figure > figcaption { max-width: 760px; margin-left: auto; margin-right: auto; }
 .article-photo-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .article-blade { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: center; }
@@ -735,6 +745,10 @@ body {
 .af-star-status { position: absolute; top: 8px; left: 10px; }
 .af-controls { display: flex; align-items: center; gap: 8px 10px; margin-top: 12px; font-size: 15px; }
 .af-controls-wrap { flex-wrap: wrap; }
+.af-controls-top { margin: 0 0 12px; }
+.af-pupil-drag.over-strut { cursor: grab; }
+.af-pupil-drag.dragging { cursor: grabbing; }
+.af-pupil-drag:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .af-controls .label { font-size: 0.88em; color: var(--muted); }
 .af-slider { flex: 1 1 120px; min-width: 80px; accent-color: var(--accent); }
 .af-readout { font-variant-numeric: tabular-nums; font-weight: 600; font-size: 0.93em; white-space: nowrap; }

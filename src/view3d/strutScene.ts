@@ -241,6 +241,11 @@ export class StrutScene {
   private readonly pose: CameraPose = { position: new Vector3(), target: new Vector3() };
   private preset: StrutCamera = 'overview';
   private userMoved = false;
+  /**
+   * Whether the along/across views swing round to follow the strut as it turns. Off in the
+   * article, where turning the strut stands for rotating the whole system in front of a still camera.
+   */
+  followStrut = true;
   private palette: Palette;
 
   private angle = 30;
@@ -461,7 +466,7 @@ export class StrutScene {
     this.width = width;
     this.rebuildStrut();
     // The along/across views follow the strut as it turns.
-    if (turned && (this.preset === 'along' || this.preset === 'across') && !this.userMoved) {
+    if (turned && this.followStrut && (this.preset === 'along' || this.preset === 'across') && !this.userMoved) {
       this.tween.cancel();
       this.jumpTo(this.presetPose());
     }

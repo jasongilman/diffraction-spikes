@@ -206,7 +206,7 @@ const romanTab = new RomanTab({
   },
 });
 
-const articleTab = new ArticleTab({ reducedMotion: mediaMatches(REDUCED_MOTION) });
+const articleTab = new ArticleTab();
 
 const cameraTab = new CameraTab(() => {
   if (tab !== 'camera') return;
@@ -640,6 +640,7 @@ function setTab(next: Tab, focus = false): void {
   const isArticle = next === 'article';
   // The article holds the diffraction and one-strut tabs' sections while it is open.
   articleTab.placeEmbeds(isArticle);
+  strutTab.setInArticle(isArticle);
   // The sensor and 3D/chart views belong to the telescope and camera tabs; the
   // other tabs have their own, inside their panels.
   $('views').hidden = isWaves || isStrut || isRoman || isArticle;

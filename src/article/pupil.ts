@@ -1,7 +1,8 @@
 /**
  * A drawing of a telescope's opening as the star sees it (x right, y up): the
  * mirror's outline, the secondary mirror's shadow and the struts, one of them
- * highlighted. Not interactive; the Telescopes tab has the editor.
+ * highlighted. Not interactive itself; a figure can add its own handling
+ * (strutBuild.ts turns struts by dragging), and the Telescopes tab has the editor.
  */
 import type { TelescopeConfig } from '../config/types';
 import { apertureOutlines } from '../physics/aperture';
@@ -10,6 +11,8 @@ import { svgEl } from './dom';
 
 /** Struts thinner than this (units of R) are drawn this wide, so they stay visible. */
 const MIN_DRAWN = 0.018;
+/** Half the drawing's width, in units of R: the view box spans ±PUPIL_HALF. */
+export const PUPIL_HALF = 1.12;
 
 export class PupilDrawing {
   readonly element: SVGSVGElement;
@@ -18,9 +21,9 @@ export class PupilDrawing {
   private readonly hub: SVGCircleElement;
 
   constructor(label: string) {
-    this.element = svgEl('svg', { viewBox: '-1.12 -1.12 2.24 2.24', class: 'af-pupil', role: 'img', 'aria-label': label });
+    this.element = svgEl('svg', { viewBox: `${-PUPIL_HALF} ${-PUPIL_HALF} ${2 * PUPIL_HALF} ${2 * PUPIL_HALF}`, class: 'af-pupil', role: 'img', 'aria-label': label });
     const g = svgEl('g', { transform: 'scale(1,-1)' });
-    g.append(svgEl('rect', { x: -1.12, y: -1.12, width: 2.24, height: 2.24, class: 'af-pupil-bg' }));
+    g.append(svgEl('rect', { x: -PUPIL_HALF, y: -PUPIL_HALF, width: 2 * PUPIL_HALF, height: 2 * PUPIL_HALF, class: 'af-pupil-bg' }));
     this.mirror = svgEl('g', { class: 'af-pupil-mirror' });
     this.hub = svgEl('circle', { cx: 0, cy: 0, r: 0, class: 'af-pupil-hub' });
     this.vanes = svgEl('g', {});
@@ -53,6 +56,7 @@ export class PupilDrawing {
           y2: rim.y,
           'stroke-width': Math.max(s.width, MIN_DRAWN),
           class: i === highlight ? 'af-vane af-vane-new' : 'af-vane',
+          'data-angle': s.angle,
         });
       }),
     );
