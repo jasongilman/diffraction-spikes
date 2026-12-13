@@ -661,6 +661,45 @@ body {
 .article-figure.wide, .article-embed-figure { width: min(1160px, calc(100vw - 40px)); margin-left: 50%; transform: translateX(-50%); }
 .article-embed { display: flex; flex-direction: column; gap: 12px; padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); font-size: 16px; line-height: 1.6; }
 .article-embed > .card { margin: 0; }
+
+/* Embedded sections sized to fit a laptop screen: heights follow the viewport. */
+.article-embed[data-embed="strut"] {
+  display: grid; grid-template-columns: minmax(0, 1fr) min(260px, 24vh); gap: 12px 16px; align-items: start;
+}
+.article-embed .strut-walk { grid-column: 1 / -1; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 2px 16px; padding: 10px 14px; }
+.article-embed .strut-walk-head { display: contents; }
+.article-embed .strut-dots { grid-row: 1; grid-column: 1; }
+.article-embed .strut-walk-head .btn-group { grid-row: 1; grid-column: 3; }
+.article-embed .strut-step-title { grid-row: 1; grid-column: 2; margin: 0; }
+.article-embed .strut-step-text { grid-column: 1 / -1; min-height: 0; max-width: none; line-height: 1.5; }
+.article-embed .strut-views { display: contents; }
+.article-embed .strut-3d { grid-column: 1; }
+.article-embed .strut-side { grid-column: 2; grid-row: 2 / span 2; gap: 10px; }
+.article-embed .strut-scene-box { aspect-ratio: auto; height: max(220px, min(36vh, 100vh - 520px)); }
+.article-embed .strut-controls { grid-column: 1; padding: 8px 14px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.article-embed .strut-controls .f-control { margin: 2px 0; }
+.article-embed .strut-readout { line-height: 1.45; }
+.article-embed .strut-show-note:empty { display: none; }
+.article-embed .wave-controls { padding: 10px 14px; gap: 8px 24px; }
+/* The tank's shape is fixed at 1.6:1, so its height is capped through the row's width
+   (tank, 26px strip, 10px gap, 240px graph). The notes below it move up beside it when there's room. */
+.article-embed .wave-views { flex-direction: row; justify-content: center; gap: 12px 20px; }
+.article-embed .wave-row { flex: 0 1 calc(max(280px, 48vh) * 1.6 + 276px); min-width: 0; }
+.article-embed .wave-below { flex: 0 0 250px; }
+@media (max-width: 1000px) {
+  .article-embed .wave-views { flex-wrap: wrap; }
+  .article-embed .wave-below { flex: 1 1 100%; }
+}
+@media (max-width: 760px) {
+  .article-embed[data-embed="strut"] { display: flex; flex-direction: column; }
+  .article-embed .strut-views { display: grid; }
+  .article-embed .strut-3d, .article-embed .strut-side, .article-embed .strut-controls { grid-column: auto; grid-row: auto; }
+  .article-embed .strut-walk { display: block; }
+  .article-embed .strut-walk-head { display: flex; }
+  .article-embed .strut-step-title { margin: 10px 0 4px; }
+  .article-embed .strut-scene-box { height: auto; aspect-ratio: 16 / 10; }
+  .article-embed .strut-controls { grid-template-columns: 1fr; }
+}
 .article-embed-figure > figcaption { max-width: 760px; margin-left: auto; margin-right: auto; }
 .article-photo-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .article-blade { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: center; }
