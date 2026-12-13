@@ -471,6 +471,8 @@ body {
 .wave-overlay .lens-glass { fill: var(--wave-glass); fill-opacity: 0.5; stroke: var(--fg); stroke-opacity: 0.75; vector-effect: non-scaling-stroke; pointer-events: none; }
 .wave-overlay .lens-stop { stroke: var(--card); vector-effect: non-scaling-stroke; pointer-events: none; }
 .wave-overlay .lens-stop-hatch { stroke: var(--card); stroke-opacity: 0.55; }
+.wave-overlay .lens-soft { stroke: var(--card); stroke-opacity: 0.8; vector-effect: non-scaling-stroke; pointer-events: none; }
+.wave-overlay .lens-soft-solid { stop-color: var(--wave-obstacle); }
 .wave-overlay .lens-focus { stroke: var(--fg); vector-effect: non-scaling-stroke; pointer-events: none; }
 .wave-overlay .lens-focus-tick { fill: var(--fg); stroke: none; }
 .wave-overlay .hover-line { stroke: var(--fg); stroke-dasharray: 0.006 0.006; opacity: 0.6; pointer-events: none; }
@@ -553,6 +555,9 @@ body {
 .wave-camera-box .wave-camera-spike { margin-left: 0; }
 .wave-camera-strut { left: 6px; bottom: 5px; display: inline-flex; align-items: center; gap: 5px; }
 .wave-camera-strut i { display: inline-block; width: 28px; height: 5px; border-radius: 2px; background: #9aa3b2; }
+.wave-camera .wave-exposure { margin: 0; }
+.wave-camera .wave-exposure output { font-weight: 600; min-width: 4.5em; }
+.wave-exposure-note { margin: 0; font-size: 0.85em; color: var(--muted); }
 .wave-camera figcaption { font-size: 0.85em; color: var(--muted); line-height: 1.45; }
 @media (max-width: 520px) { .wave-camera { flex-basis: 100%; } }
 .wave-unsupported { padding: 24px; border: 1px dashed var(--border); border-radius: 8px; color: var(--muted); }

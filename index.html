@@ -705,8 +705,11 @@
           </p>
           <p>
             The tank is a slice across the strut, so the screen is one line across the star’s
-            image. The camera image under the graph puts that line back into a picture: the dot,
-            stretched into a short line at right angles to the strut, as in a telescope’s photos.
+            image. The camera image under the graph puts that line back into a picture: the dot
+            with a long line through it at right angles to the strut, as in a telescope’s photos.
+            The spike is faint, a few hundredths of the dot’s centre at most, so it only shows when the
+            star is overexposed, as it is in any photo that shows faint stars:
+            <strong>Exposure</strong> sets how much.
             With a slit or an edge the barrier reaches past the lens’s edge and sets the opening
             itself, so there is no star to split off and no spike: the split is offered only for
             something standing inside the lens’s opening, such as Strut or Block.
@@ -714,12 +717,18 @@
           <p>
             The lens is glass that slows the waves (they get shorter inside it) without reflecting
             them; the hatched bars above and below it are stops that let in only as much light as the
-            lens is wide, like a telescope’s tube. Even with no strut, the edges of the stops give
-            the dot faint wings of their own: compare the Strut with Open to see what the strut adds.
+            lens is wide, like a telescope’s tube. A hard-edged opening spreads light too, so the
+            dot gets faint wings of its own about as bright as a thin strut’s spike.
+            <strong>Soft edges</strong> (on) fades the stops in gradually toward the edges (the
+            shaded bands), so the opening dims smoothly instead of stopping dead: the dot loses its
+            wings and the strut’s spike stands out. Turn it off to compare. With the lens on, the
+            strut is made thin (1 λ, as real struts are thin beside the mirror), so its spike reaches
+            right across the screen.
           </p>
         </div>
         <div class="btn-group" role="group" aria-labelledby="wave-lens-title">
           <button type="button" class="btn" id="wave-lens" aria-pressed="false">Lens</button>
+          <button type="button" class="btn" id="wave-soft" aria-pressed="true" hidden>Soft edges</button>
         </div>
         <div class="f-control" id="wave-focal-control" hidden>
           <label for="wave-focal">Focal length</label>
@@ -777,7 +786,7 @@
           <p>
             The graph is the light on the screen, averaged over the last four wave periods, as a
             share of what an unobstructed wave would give (the line at 1). It is faded while the
-            waves settle after a change. <strong>Log scale</strong> shows the faint fringes (with the lens on, in the glowing strip too). <strong>Pin
+            waves settle after a change. <strong>Log scale</strong> shows the faint fringes (it comes on with the lens). With the lens on, the glowing strip is lit like the camera image, at its exposure. <strong>Pin
             curve</strong> keeps the current curve on the graph (up to three) so you can compare it
             after a change, such as a different radius.
           </p>
@@ -819,10 +828,16 @@
           </div>
           <figure class="wave-camera" id="wave-camera" hidden>
             <div class="wave-camera-title">What a camera at the focus sees</div>
+            <div class="f-control wave-exposure">
+              <label for="wave-exposure">Exposure</label>
+              <input type="range" id="wave-exposure" min="0" max="200" step="1" />
+              <output id="wave-exposure-value" for="wave-exposure"></output>
+            </div>
+            <p class="wave-exposure-note" id="wave-exposure-note">A photo overexposes the star; that’s why spikes show.</p>
             <div class="wave-camera-pair">
               <div class="wave-camera-cell">
                 <div class="wave-camera-box">
-                  <canvas id="wave-camera-open" class="wave-camera-canvas" width="200" height="200" role="img" aria-label="The star through the lens alone: a dot, with the faint cross of the square opening’s edges"></canvas>
+                  <canvas id="wave-camera-open" class="wave-camera-canvas" width="200" height="200" role="img" aria-label="The star through the lens alone: a clean dot"></canvas>
                 </div>
                 <div class="wave-camera-label">The lens alone</div>
               </div>
@@ -837,11 +852,9 @@
               </div>
             </div>
             <figcaption id="wave-camera-caption">
-              The sensor face-on, faint light brightened. The tank is a cut across the strut: its
-              screen is the line down the middle of the right-hand image, with the light it
-              measures. The strut spreads light up and down, so the dot stretches into a short line
-              at right angles to the strut, marked in pink: the spike. The fainter cross in both
-              comes from the square opening’s own edges.
+              The sensor face-on. The tank is a cut across the strut: its screen is the line down
+              the middle of the right-hand image. The strut spreads light up and down, so a long
+              line runs through the dot at right angles to the strut: the spike.
             </figcaption>
           </figure>
         </div>

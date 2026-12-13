@@ -7,7 +7,9 @@
  *
  * 1. The field at the lens's flat face: the plane wave past the obstructions
  *    treated as one flat cut-out (shadowReference's thin screen), carried to
- *    the face by the angular spectrum.
+ *    the face by the angular spectrum. With soft edges (lens.ts), times the
+ *    stops' amplitude transmission t(η): the same t the tank's graded stops
+ *    give, so the curves still match the simulation.
  * 2. Through the lens by rays: a ray entering at height η leaves the curved
  *    face aimed at the focus and crosses the vertex plane at
  *    y′ = η·f/(f + u(η)). There the field is a wave converging on the focus,
@@ -28,7 +30,7 @@
  */
 import { discreteK } from './scheme';
 import { halfExtents, xExtent, type Shape } from './shapes';
-import { lensGeometry, sag, sagSlope, type Lens } from './lens';
+import { faceTransmission, lensGeometry, sag, transmission, type Lens } from './lens';
 import { angularPropagate, intensityRows, samplesFor, thinScreenField, type SampledField } from './shadowReference';
 
 /** Window for the lens's exit field (tank units): wide enough that the focused light never wraps round. */
@@ -143,6 +145,8 @@ function lensField(
   part: 'past' | 'blocked',
 ): SampledField {
   const k = discreteK(lambda * gridHeight) * gridHeight;
+  const lambdaCells = lambda * gridHeight;
+  const soft = (l.taper ?? 0) > 0;
   const step = Math.min(lambda / 8, 1 / rows);
   const face = faceField(shapes, l, k, step, part);
   const nothing = part === 'blocked' && !face;
@@ -180,17 +184,14 @@ function lensField(
     const R = Math.hypot(f, y);
     const cosPsi = f / R;
     // Fresnel transmission through the curved face (impedance-matched glass: only the angles differ).
-    const al = Math.atan(Math.abs(sagSlope(eta, f, n)));
-    const sb = Math.min(n * Math.sin(al), 1);
-    const ca = Math.cos(al);
-    const cb = Math.sqrt(1 - sb * sb);
-    const r = (ca - cb) / (ca + cb);
-    const amp = Math.sqrt(((1 - r * r) * detaDy) / cosPsi);
+    const amp = Math.sqrt((faceTransmission(eta, f, n) * detaDy) / cosPsi);
     const ph = -k * (R - f);
     if (nothing) continue;
     const [er, ei] = face ? sampleComplex(face, Math.sign(y) * eta) : [1, 0];
-    const cr = amp * Math.cos(ph);
-    const ci = amp * Math.sin(ph);
+    // The soft edges' stops, just in front of the flat face, dim the light that entered at η.
+    const tr = soft ? transmission(l, eta, gridHeight, lambdaCells) : 1;
+    const cr = tr * amp * Math.cos(ph);
+    const ci = tr * amp * Math.sin(ph);
     re[m] = er * cr - ei * ci;
     im[m] = er * ci + ei * cr;
   }

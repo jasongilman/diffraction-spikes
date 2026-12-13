@@ -13,19 +13,25 @@
  *
  * Both curves are sampled on the screen's rows (row k at
  * y = (k + 0.5)/n − 0.5, tank units); the image spans heights −half..half
- * (the middle of the screen) in both directions. Faint light is brightened
- * with an asinh stretch.
+ * (the middle of the screen) in both directions.
+ *
+ * Exposed like a photo: the brightness times the exposure, clipped at white
+ * (the sensor saturates), linear below that. At ×1 the
+ * star's centre is just white; a photo that shows faint stars overexposes a
+ * bright one a hundred times or more, so its dot saturates and the spike, a
+ * few hundredths as bright, shows as a line through it. The default ×100
+ * keeps the soft-edged lens's own side lobes (under 1e-3) dark.
  */
-import { stretch } from '../view2d/stretch';
-import { sampleAt } from './waveGraph';
+import { expose, sampleAt } from './waveGraph';
 
-/** The stretch's softening, as a share of the peak: light this faint still shows. */
-const SOFTENING = 2e-2;
+/** The exposure slider's range and default (a photo's overexposure of a bright star). */
+export const EXPOSURE = { min: 1, max: 10000, start: 100 };
 
 /**
  * Draw the image into `canvas` (its own pixel size); `along` is normalised
- * here to its peak. `peak` is the brightness drawn at full white (by default
- * the image's own peak): give two images the same one to compare them.
+ * here to its peak. `peak` is the brightness that is just white at ×1 (by
+ * default the image's own peak): give two images the same one to compare
+ * them.
  */
 export function drawCameraImage(
   canvas: HTMLCanvasElement,
@@ -34,6 +40,7 @@ export function drawCameraImage(
   settled: boolean,
   peak?: number,
   half = 0.5,
+  exposure = 1,
 ): void {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
@@ -53,10 +60,9 @@ export function drawCameraImage(
   for (let i = 0; i < W; i++) col[i] = alongPeak > 0 ? Math.max(sampleAt(along, half * ((2 * (i + 0.5)) / W - 1)), 0) / alongPeak : 0;
   const a = settled ? 1 : 0.6;
   const top = peak ?? acrossPeak;
-  const s = SOFTENING * top;
   for (let j = 0; j < H; j++) {
     for (let i = 0; i < W; i++) {
-      const v = stretch(row[j] * col[i], top, 'asinh', s) * a;
+      const v = top > 0 ? expose((row[j] * col[i]) / top, exposure) * a : 0;
       const o = 4 * (j * W + i);
       img.data[o] = Math.round(255 * v);
       img.data[o + 1] = Math.round(236 * v);

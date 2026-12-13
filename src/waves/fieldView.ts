@@ -33,6 +33,8 @@ export interface FieldViewCallbacks {
 export interface LensDrawing {
   outline: [number, number][];
   stops: RectShape[];
+  /** The soft edges' bands (top, then bottom), where the stops fade in toward the opening's edges; empty for hard edges. */
+  soft: RectShape[];
   focus: [number, number];
 }
 
@@ -219,6 +221,22 @@ export class FieldView {
       el('rect', { class: 'lens-stop', fill: `url(#${this.hatchId})`, x: s.x - s.w / 2, y: 0.5 - (s.y + s.h / 2), width: s.w, height: s.h, 'stroke-width': 1.5 * px }),
     );
     for (const r of stops) r.setAttribute('stroke-dasharray', `${4 * px} ${3 * px}`);
+    // The soft edges: a gradient from clear (inner end) to the obstructions' colour (at the stop), with no
+    // hatch, so they read as a stop that fades in rather than as an obstruction.
+    const soft = v.soft.map((s, k) => {
+      const id = `${this.hatchId}-soft-${k}`;
+      const top = s.y > 0;
+      const grad = el('linearGradient', { id, x1: 0, y1: top ? 1 : 0, x2: 0, y2: top ? 0 : 1 });
+      grad.append(
+        el('stop', { offset: 0, class: 'lens-soft-solid', 'stop-opacity': 0 }),
+        el('stop', { offset: 0.55, class: 'lens-soft-solid', 'stop-opacity': 0.35 }),
+        el('stop', { offset: 1, class: 'lens-soft-solid', 'stop-opacity': 0.95 }),
+      );
+      defs.append(grad);
+      const r = el('rect', { class: 'lens-soft', fill: `url(#${id})`, x: s.x - s.w / 2, y: 0.5 - (s.y + s.h / 2), width: s.w, height: s.h, 'stroke-width': px });
+      r.setAttribute('stroke-dasharray', `${2 * px} ${3 * px}`);
+      return r;
+    });
     const [fx, fy] = v.focus;
     const r = 6 * px;
     const focus = el('g', { class: 'lens-focus' });
@@ -234,7 +252,7 @@ export class FieldView {
       el('polygon', { class: 'lens-focus-tick', points: `${fx - t},0 ${fx + t},0 ${fx},${1.4 * t}` }),
       el('polygon', { class: 'lens-focus-tick', points: `${fx - t},1 ${fx + t},1 ${fx},${1 - 1.4 * t}` }),
     );
-    this.lensLayer.replaceChildren(defs, glass, ...stops, focus);
+    this.lensLayer.replaceChildren(defs, glass, ...soft, ...stops, focus);
   }
 
   /** Show the hover marker at height y (tank units), or hide it. */

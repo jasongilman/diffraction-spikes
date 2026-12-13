@@ -35,9 +35,21 @@ import {
   type SliderSpec,
 } from '../waves/shapes';
 import { shadowReference } from '../waves/shadowReference';
-import { FOCAL, LENS_DEFAULT, lensGeometry, lensOutline, lensStops, rasterizeGlass, type Lens, type LensGeometry } from '../waves/lens';
+import {
+  FOCAL,
+  LENS_DEFAULT,
+  SOFT_TAPER,
+  lensGeometry,
+  lensOutline,
+  lensStops,
+  rasterizeGlass,
+  rasterizeTaper,
+  taperBands,
+  type Lens,
+  type LensGeometry,
+} from '../waves/lens';
 import { lensSplit, type LensSplit } from '../waves/lensReference';
-import { drawCameraImage } from '../waves/cameraImage';
+import { EXPOSURE, drawCameraImage } from '../waves/cameraImage';
 import { centralBand, fresnel } from '../waves/readout';
 import { FieldView } from '../waves/fieldView';
 import { WaveGraph, drawStrip, sampleAt, type Pin } from '../waves/waveGraph';
@@ -78,7 +90,39 @@ const PRESET_NOTES: Record<PresetId, string> = {
 };
 
 /** Added to the Strut preset's note while the lens is on. */
-const STRUT_LENS_NOTE = ' With the lens on, that spread light lands above and below the star’s dot, much wider than it, as the spike.';
+const STRUT_LENS_NOTE =
+  ' With the lens on, the tube starts thin (1 λ: real struts are thin beside the mirror), and the light it spreads lands above and below the star’s dot: the spike. A thinner tube spreads it further.';
+/**
+ * The tube's width (in wavelengths) when the lens goes in, or Strut is chosen
+ * with it on. The light a strut d wide spreads reaches λf/d either side of
+ * the dot (its first dark fringe): 15 λ for the default f = 15 λ, past the
+ * screen's ends at ±12.5 λ. Its plateau is 3% of the star's peak beside
+ * the dot (the strut's share of the soft opening's light, squared) and still
+ * 0.1% at the screen's ends, where the soft-edged lens's own wings are a few
+ * millionths: the spike is hundreds of times brighter there.
+ */
+const THIN_TUBE_L = 1;
+/** The calculated star is smooth: its dark fringes are found to within this share of its peak (the soft-edged lens's side lobes are below 0.1% of it). */
+const STAR_TOL = 1e-5;
+/** The measured soft-edged dot's dark fringes: its first local minima below this share of its peak. */
+const DOT_EDGE = 0.01;
+
+/**
+ * The bright band through `row` (as centralBand) with its edges at the first
+ * local minimum either side that is below DOT_EDGE of its peak: for a dot with
+ * no side lobes to speak of, where centralBand's rise test never fires.
+ */
+function dotEdges(data: ArrayLike<number>, row: number) {
+  const band = centralBand(data, row);
+  const n = data.length;
+  const k = band.peakRow;
+  const floor = DOT_EDGE * band.peak;
+  const walk = (dir: 1 | -1): number | null => {
+    for (let j = k + dir; j + dir >= 0 && j + dir < n; j += dir) if (data[j] < floor && data[j + dir] >= data[j]) return j;
+    return null;
+  };
+  return { ...band, leftRow: walk(-1), rightRow: walk(1) };
+}
 /** The camera image's size in pixels (square). */
 const CAMERA_PX = 200;
 /** The camera images span ±this many wavelengths of the screen (or all of it). */
@@ -124,6 +168,14 @@ export class DiffractionTab {
   private lens = false;
   private focal = LENS_DEFAULT.f;
   private screenBeforeLens: number | null = null;
+  /** The lens's soft edges (on by default; off: a hard-edged opening). */
+  private soft = true;
+  /** The tube's width before the lens made it thin, restored when the lens comes out. */
+  private tubeBeforeLens: number | null = null;
+  /** Log scale before the lens turned it on, restored when the lens comes out. */
+  private logBeforeLens: boolean | null = null;
+  /** The camera images' (and, with the lens, the strip's) exposure: the open lens's peak is just white at ×1. */
+  private exposure = EXPOSURE.start;
   private pins: Pin[] = [];
   private hoverY: number | null = null;
 
@@ -238,7 +290,7 @@ export class DiffractionTab {
   }
 
   private get lensSpec(): Lens {
-    return { ...LENS_DEFAULT, f: this.focal };
+    return { ...LENS_DEFAULT, f: this.focal, taper: this.soft ? SOFT_TAPER : 0 };
   }
 
   private get lensGeom(): LensGeometry {
@@ -266,7 +318,7 @@ export class DiffractionTab {
       msg.textContent = reason;
       msg.hidden = false;
       $('wave-row').hidden = true;
-      for (const id of ['wave-play', 'wave-step', 'wave-restart', 'wave-log', 'wave-ref', 'wave-split', 'wave-pin', 'wave-unpin', 'wave-lens', 'wave-focal']) $<HTMLButtonElement>(id).disabled = true;
+      for (const id of ['wave-play', 'wave-step', 'wave-restart', 'wave-log', 'wave-ref', 'wave-split', 'wave-pin', 'wave-unpin', 'wave-lens', 'wave-soft', 'wave-focal', 'wave-exposure']) $<HTMLButtonElement>(id).disabled = true;
       return;
     }
     this.restartMeasure();
@@ -454,6 +506,8 @@ export class DiffractionTab {
       const spec = this.lensSpec;
       // The stops are drawn into the mask with the shapes, but are not shapes (they can't be edited or counted).
       const mask = rasterize(this.lens ? this.shapes.concat(lensStops(spec)) : this.shapes, g);
+      // The soft edges: the stops fade in toward the opening's edges (nothing for hard edges).
+      if (this.lens) rasterizeTaper(spec, g, this.lambdaCells, mask);
       tank.setMask(mask);
       // The glass depends only on the grid, the wavelength and the focal length: dragging a shape reuses it.
       const key = this.lens ? `${tank.nx}x${tank.ny} ${this.lambdaCells} ${this.focal}` : 'off';
@@ -503,6 +557,11 @@ export class DiffractionTab {
       st.camera = this.camera.hidden ? 'off' : 'on';
       st.lensF = this.focal.toFixed(4);
       st.lensD = LENS_DEFAULT.D.toFixed(4);
+      st.soft = this.lens ? (this.soft ? 'on' : 'off') : '';
+      st.exposure = String(Math.round(this.exposure));
+      st.tube = (this.params.tube / this.lambda).toFixed(2);
+      st.lambda = this.lambda.toFixed(5);
+      st.starPeak = this.lens ? this.starPeak().toFixed(3) : '';
       st.screenX = this.screenX.toFixed(4);
       st.focusX = this.lens ? this.lensGeom.xF.toFixed(4) : '';
       const { data } = this.measured();
@@ -547,11 +606,19 @@ export class DiffractionTab {
   }
 
   private loadPreset(id: PresetId): void {
+    // With the lens on, Strut brings a thin tube, whose spike reaches across the screen.
+    if (id === 'strut' && this.lens) this.thinTube();
     this.preset = id;
     this.lastPreset = id;
     this.selected = -1;
     this.setShapes(this.presetShapes(id));
     this.buildPresetSliders();
+  }
+
+  /** Make the Strut preset's tube thin (THIN_TUBE_L), keeping its width from before the lens to put back later. */
+  private thinTube(): void {
+    if (this.tubeBeforeLens === null) this.tubeBeforeLens = this.params.tube;
+    this.params = { ...this.params, tube: THIN_TUBE_L * this.lambda };
   }
 
   /** Keep shapes inside the field and at least MIN_SIZE. */
@@ -662,6 +729,17 @@ export class DiffractionTab {
   private setLens(on: boolean): void {
     if (on === this.lens) return;
     this.lens = on;
+    if (on) {
+      // A thin strut, as real ones are beside the opening, and the log scale that shows its faint spike.
+      if (this.preset === 'strut') this.thinTube();
+      this.logBeforeLens = this.log;
+      this.log = true;
+    } else {
+      if (this.tubeBeforeLens !== null) this.params = { ...this.params, tube: this.tubeBeforeLens };
+      if (this.logBeforeLens !== null) this.log = this.logBeforeLens;
+      this.tubeBeforeLens = null;
+      this.logBeforeLens = null;
+    }
     const spec = this.lensSpec;
     let fromX = Math.min(spec.x0 - spec.stopDepth, xExtent(this.shapes)?.[0] ?? Infinity);
     // A wide strut or block moves in front of the lens (and back when it goes).
@@ -681,6 +759,19 @@ export class DiffractionTab {
     }
     this.editMeasure(fromX);
     this.dirty.mask = this.dirty.ref = this.dirty.graph = true;
+    this.renderControls();
+    this.schedule();
+  }
+
+  /** Soft or hard edges: the stops are redrawn, and the star, the spike and the camera images worked out again. */
+  private setSoft(on: boolean): void {
+    if (on === this.soft) return;
+    this.soft = on;
+    const spec = this.lensSpec;
+    if (this.lens) {
+      this.editMeasure(spec.x0 - spec.stopDepth);
+      this.dirty.mask = this.dirty.ref = this.dirty.graph = true;
+    }
     this.renderControls();
     this.schedule();
   }
@@ -759,6 +850,14 @@ export class DiffractionTab {
       this.schedule();
     });
     $('wave-lens').addEventListener('click', () => this.setLens(!this.lens));
+    $('wave-soft').addEventListener('click', () => this.setSoft(!this.soft));
+    const exposure = $<HTMLInputElement>('wave-exposure');
+    exposure.addEventListener('input', () => {
+      this.exposure = logVal(Number(exposure.value), EXPOSURE.min, EXPOSURE.max);
+      this.renderControls();
+      this.dirty.graph = true;
+      this.schedule();
+    });
     const focal = $<HTMLInputElement>('wave-focal');
     focal.addEventListener('input', () => this.setFocal(FOCAL.min + ((FOCAL.max - FOCAL.min) * Number(focal.value)) / SLIDER_MAX));
     $('wave-pin').addEventListener('click', () => this.pin());
@@ -912,6 +1011,15 @@ export class DiffractionTab {
     $('wave-split').setAttribute('aria-pressed', String(this.showSplit));
     this.camera.hidden = !this.lens;
     $('wave-lens').setAttribute('aria-pressed', String(this.lens));
+    const soft = $('wave-soft');
+    soft.hidden = !this.lens;
+    soft.setAttribute('aria-pressed', String(this.soft));
+    const ex = $<HTMLInputElement>('wave-exposure');
+    const epos = String(logPos(this.exposure, EXPOSURE.min, EXPOSURE.max));
+    if (ex.value !== epos) ex.value = epos;
+    const etext = `×${fmtExposure(this.exposure)}`;
+    $('wave-exposure-value').textContent = etext;
+    ex.setAttribute('aria-valuetext', `exposure ${fmtExposure(this.exposure)} times the star's peak`);
     $('wave-focal-control').hidden = !this.lens;
     const focal = $<HTMLInputElement>('wave-focal');
     const fpos = String(Math.round(((this.focal - FOCAL.min) / (FOCAL.max - FOCAL.min)) * SLIDER_MAX));
@@ -936,7 +1044,7 @@ export class DiffractionTab {
     if (this.lens) {
       const spec = this.lensSpec;
       const { xF } = this.lensGeom;
-      this.field.setLens({ outline: lensOutline(spec), stops: lensStops(spec), focus: [xF, 0] });
+      this.field.setLens({ outline: lensOutline(spec), stops: lensStops(spec), soft: taperBands(spec), focus: [xF, 0] });
       const off = this.screenX - xF;
       text = Math.abs(off) < L / 4 ? 'screen · at the focus' : `screen · ${inL(Math.abs(off) / L)} ${off < 0 ? 'before' : 'past'} the focus`;
     } else {
@@ -1018,11 +1126,19 @@ export class DiffractionTab {
       log: this.log,
       lambda: this.lambda,
     });
-    // The log strip is for the lens's faint spike; without the lens the strip keeps its gamma curve.
-    drawStrip(this.strip, data, settled, this.log && this.lens);
+    // With the lens the strip is exposed like the camera image (the open lens's peak just white at ×1); without
+    // it, the strip keeps its gamma curve.
+    drawStrip(this.strip, data, settled, this.lens ? { exposure: this.exposure, peak: this.starPeak() } : undefined);
     this.drawCamera(data, settled);
     this.renderHoverTip(data);
     this.renderReadout();
+  }
+
+  /** The open lens's peak (the star's), the camera's and the strip's white at ×1; 1 without it. */
+  private starPeak(): number {
+    let peak = 0;
+    if (this.star) for (const v of this.star) peak = Math.max(peak, v);
+    return peak > 0 ? peak : 1;
   }
 
   /** The camera images (lens on): the lens alone, and the measured curve across the strut with the lens's own dot along it. */
@@ -1038,12 +1154,11 @@ export class DiffractionTab {
     }
     const star = this.star;
     if (!star) return;
-    let peak = 0;
-    for (const v of star) peak = Math.max(peak, v);
-    // Both on the same scale, the open lens's peak at full white: the strut dims the dot as well as adding the spike.
-    // The middle of the screen, 20 λ across (all of it at long wavelengths), so the dot isn't lost.
+    const peak = this.starPeak();
+    // Both on the same scale and exposure, the open lens's peak just white at ×1: the strut dims the dot as well as
+    // adding the spike. The middle of the screen, 20 λ across (all of it at long wavelengths), so the dot isn't lost.
     const half = Math.min(0.5, CAMERA_HALF_L * this.lambda);
-    drawCameraImage(open, star, star, true, peak, half);
+    drawCameraImage(open, star, star, true, peak, half, this.exposure);
     this.renderCameraText(star, half);
     if (!data) {
       const ctx = c.getContext('2d');
@@ -1053,7 +1168,7 @@ export class DiffractionTab {
       }
       return;
     }
-    drawCameraImage(c, data, star, settled, peak, half);
+    drawCameraImage(c, data, star, settled, peak, half, this.exposure);
   }
 
   /** The camera's labels, its pink bracket along the spike, and its caption, for what stands in front of the lens. */
@@ -1079,17 +1194,35 @@ export class DiffractionTab {
                   : 'With the obstructions';
     $('wave-camera-label').textContent = label;
     const span = inL((2 * half) / this.lambda);
-    const face = `The sensor face-on, ${span} across, faint light brightened.`;
-    const edges = 'The fainter cross in both comes from the square opening’s own edges.';
+    const face = `The sensor face-on, ${span} across, exposed ×${fmtExposure(this.exposure)}.`;
+    const high = this.exposure >= 1000;
+    const edges = this.soft
+      ? high
+        ? 'At this high exposure even the soft-edged lens’s own faint wings show, in both images.'
+        : 'The soft-edged opening adds no cross of its own, so the lens alone gives a clean dot.'
+      : 'With hard edges the opening adds a cross of its own, in both images: turn Soft edges on to lose it.';
     const what = strut ? 'the strut' : inside.length === 1 ? 'the obstruction' : 'the obstructions';
+    const What = `${what.charAt(0).toUpperCase()}${what.slice(1)} ${inside.length === 1 ? 'spreads' : 'spread'} light up and down`;
+    const ratio = this.spikeOverWings();
+    const where = this.spikeWhere();
     let caption: string;
     if (covered) caption = `${face} An obstruction covers the whole lens, so no light reaches the sensor.`;
-    else if (across.length === 0) caption = `${face} Nothing is in the way, so both images are the same: the dot, with the faint cross the square opening’s own edges make.`;
-    else if (spiked)
-      caption =
-        `${face} The tank is a cut across ${what}${strut ? '' : ' (it runs out of the page, like a strut)'}: its screen is the line down the middle of the right-hand image, with the light it measures. ` +
-        `${what.charAt(0).toUpperCase()}${what.slice(1)} ${inside.length === 1 ? 'spreads' : 'spread'} light up and down, so the dot stretches into a short line at right angles to ${strut ? 'the strut' : 'it'}, marked in pink: the spike. ${edges}`;
-    else
+    else if (across.length === 0)
+      caption = `${face} Nothing is in the way, so both images are the same: ${this.soft ? (high ? 'a dot, with the lens’s own faint wings showing at this high exposure.' : 'a clean dot.') : 'the dot, with the cross the opening’s hard edges make.'}`;
+    else if (spiked) {
+      const cut = `${face} The tank is a cut across ${what}${strut ? '' : ' (it runs out of the page, like a strut)'}: its screen is the line down the middle of the right-hand image, with the light it measures. `;
+      let line: string;
+      if (this.exposure * this.spikeShare() < 0.1)
+        line = `${What}, but at this low exposure that spike is too faint to see, as in a short exposure: raise it.`;
+      else if (!this.soft && ratio !== null && ratio < 3)
+        line = `${What}, but with hard edges that line is lost in the cross the opening makes of its own, in both images: turn Soft edges on.`;
+      else
+        line =
+          `${What}, so a ${where.long ? 'long' : 'short'} line runs through the dot at right angles to ${strut ? 'the strut' : 'it'}, marked in pink: the spike. ` +
+          (strut && where.long && this.soft ? 'The thin dark gaps beside the dot are where the strut’s light and the dot’s cancel. ' : '') +
+          edges;
+      caption = cut + line;
+    } else
       caption =
         `${face} The tank is a cut across the barrier (it runs out of the page): its screen is the line down the middle of the right-hand image. ` +
         'Here the barrier reaches past the lens’s edge and sets the opening itself, so the image is its pattern, focused: there is no separate spike.';
@@ -1105,8 +1238,9 @@ export class DiffractionTab {
       const n = sp.length;
       let k = Math.floor(n / 2);
       while (k + 1 < n && sp[k + 1] <= sp[k]) k++;
-      const reach = Math.min(((k + 0.5) / n - 0.5) / half, 1);
-      const sb = centralBand(star, star.length / 2 - 0.5);
+      // Kept short of the top, so the label fits above it, and long enough to see when the spike is short.
+      const reach = clamp(((k + 0.5) / n - 0.5) / half, 0.2, 0.75);
+      const sb = centralBand(star, star.length / 2 - 0.5, STAR_TOL);
       const dot = sb.rightRow !== null ? Math.min((sb.rightRow + 0.5 - star.length / 2) / star.length / half, 0.5) : 0.1;
       const top = 50 * (1 - reach);
       bracket.style.top = `${top}%`;
@@ -1121,11 +1255,17 @@ export class DiffractionTab {
     const w = covered
       ? 'nothing: no light gets through'
       : across.length === 0
-        ? 'a bright dot with the faint cross of the square opening’s edges'
+        ? this.soft
+          ? 'a clean bright dot'
+          : 'a bright dot with the cross of the opening’s hard edges'
         : spiked
-          ? `a bright dot stretched into a short line up and down, at right angles to ${strut ? 'the strut' : 'the obstruction'}: the spike`
+          ? `a bright dot with a long line through it, up and down, at right angles to ${strut ? 'the strut' : 'the obstruction'}: the spike`
           : 'the barrier’s own focused pattern, with no separate spike';
-    this.cameraCanvas.setAttribute('aria-label', `The star as a camera’s sensor at the focus would see it: ${w}.`);
+    this.cameraCanvas.setAttribute('aria-label', `The star as a camera’s sensor at the focus would see it, exposed ×${fmtExposure(this.exposure)}: ${w}.`);
+    this.cameraOpen.setAttribute(
+      'aria-label',
+      `The star through the lens alone: ${this.soft ? 'a clean dot' : 'a dot with the cross of the opening’s hard edges'}.`,
+    );
   }
 
   private renderHoverTip(data: Float32Array | null): void {
@@ -1220,7 +1360,7 @@ export class DiffractionTab {
     if (!this.split) return 0;
     const { star, spike } = this.split;
     const n = star.length;
-    const band = centralBand(star, n / 2 - 0.5);
+    const band = centralBand(star, n / 2 - 0.5, STAR_TOL);
     const lo = band.leftRow ?? -1;
     const hi = band.rightRow ?? n;
     let a = 0;
@@ -1230,6 +1370,65 @@ export class DiffractionTab {
       if (k <= lo || k >= hi) a = Math.max(a, spike[k]);
     }
     return b > 0 ? a / b : 0;
+  }
+
+  /**
+   * The spike against the open lens's own wings, away from the dot (beyond
+   * three times the star's first dark fringe, to the screen's ends): the
+   * spike's total light there over the star's. Null without a split.
+   */
+  private spikeOverWings(): number | null {
+    if (!this.split) return null;
+    const { star, spike } = this.split;
+    const n = star.length;
+    const band = centralBand(star, n / 2 - 0.5, STAR_TOL);
+    const r = band.rightRow !== null ? 3 * (band.rightRow + 0.5 - n / 2) : n / 8;
+    let a = 0;
+    let b = 0;
+    for (let k = 0; k < n; k++) {
+      if (Math.abs(k + 0.5 - n / 2) < r) continue;
+      a += spike[k];
+      b += star[k];
+    }
+    return a > 0 && b > 0 ? a / b : null;
+  }
+
+  /**
+   * How far the light one obstruction inside the opening spreads lands from
+   * the dot's centre (its first dark fringe, f·tanθ with sinθ = λ/d), in field
+   * units; Infinity past a wavelength-wide obstruction. Null unless exactly one
+   * obstruction stands across the lens, wholly inside it.
+   */
+  private spikeReach(): number | null {
+    const { across, inside } = this.acrossLens();
+    if (inside.length !== 1 || across.length !== 1) return null;
+    const sin = this.lambda / (inside[0][1] - inside[0][0]);
+    return sin < 0.999 ? (this.lensSpec.f * sin) / Math.sqrt(1 - sin * sin) : Infinity;
+  }
+
+  /** Half the star's dot (centre to first dark fringe), in field units; null if it has none on the screen. */
+  private starHalf(): number | null {
+    if (!this.star) return null;
+    const n = this.star.length;
+    const sb = centralBand(this.star, n / 2 - 0.5, STAR_TOL);
+    return sb.rightRow !== null ? (sb.rightRow + 0.5 - n / 2) / n : null;
+  }
+
+  /** Where the spike lands, for the page: "right across the screen", "much wider than the dot, out to …", "about as wide as the dot …". */
+  private spikeWhere(): { text: string; long: boolean; across: boolean } {
+    const reach = this.spikeReach();
+    const half = this.starHalf();
+    if (reach === null) return { text: 'wider than the dot, above and below it', long: true, across: false };
+    if (reach > 0.5) return { text: 'above and below the dot, right across the screen', long: true, across: true };
+    const out = `out to about ${inL(reach / this.lambda)} either side`;
+    if (half === null || reach > 2 * half) return { text: `much wider than the dot, ${out}`, long: true, across: false };
+    return { text: `only about as wide as the dot, ${out}`, long: false, across: false };
+  }
+
+  /** The spike's brightness beside the dot, in words. */
+  private spikeFaintness(): string {
+    const s = this.spikeShare();
+    return s >= 0.1 ? 'a tenth of the dot’s brightness or more' : s >= 0.01 ? 'a few hundredths of the dot’s brightness at most' : s >= 0.001 ? 'a few thousandths of the dot’s brightness at most' : 'under a thousandth of the dot’s brightness';
   }
 
   /** Obstructions across the lens's opening: all of them, those wholly inside it (a strut), and whether one covers it. */
@@ -1246,12 +1445,19 @@ export class DiffractionTab {
     const el = $('wave-lens-explain');
     const split = this.showingSplit();
     const star = split ? ' (the {star|grey curve})' : '';
-    const spike = split ? ' (the {spike|pink curve}, a low wide hump centred on the dot)' : '';
+    const where = this.spikeWhere();
+    const spike = split ? (where.across ? ' (the {spike|pink curve}, a wide, faint plateau)' : ' (the {spike|pink curve})') : '';
+    const edges = this.soft
+      ? ' The opening’s soft edges keep the dot’s own wings far fainter than the spike.'
+      : ' With hard edges the opening spreads light too, giving the dot wings about as bright as the spike, so it hardly stands out: turn Soft edges on.';
     const { across, inside, covered } = this.acrossLens();
+    // With hard edges a thin strut's spike is no brighter than the opening's own wings, so it is lost in their cross.
+    const ratio = this.spikeOverWings();
+    const lost = !this.soft && ratio !== null && ratio < 3;
     let text: string;
     if (covered) text = 'An obstruction covers the whole lens, so no light reaches the screen: move it or choose a preset.';
     else if (across.length === 0)
-      text = `With nothing in the way, the lens sends all the light from straight ahead to one height on the screen: one bright dot, the star${star}. Its faint wings come from the edges of the opening. Choose Strut to see what a strut adds.`;
+      text = `With nothing in the way, the lens sends all the light from straight ahead to one height on the screen: one bright dot, the star${star}. ${this.soft ? 'The opening’s soft edges keep it clean, with no wings to speak of.' : 'Its faint wings come from the opening’s hard edges.'} Choose Strut to see what a strut adds.`;
     else if (across.length > inside.length)
       text =
         'The lens sends the light from each direction to its own height on the screen. Here the barrier reaches past the lens’s edge, so it, not the lens, sets the opening: ' +
@@ -1260,12 +1466,16 @@ export class DiffractionTab {
       text =
         `We look along the strut, so it shows end-on as a circle, and the lens sends the light from each direction to its own height on the screen. ` +
         `Light that went straight past the strut lands in the middle as the bright dot: the star${star}. ` +
-        `Light the strut spread sideways lands much wider, above and below the dot: the spike${spike}, which in a photo is the line through the star (the camera image). ` +
-        `A thinner strut spreads its light wider, so its spike is longer and fainter.`;
+        `Light the strut spread sideways lands ${where.text}: the spike${spike}. A thinner strut spreads its light wider, so its spike is longer and fainter. ` +
+        `It is faint, ${this.spikeFaintness()}, so a photo shows it only because the star is overexposed: the dot saturates and ` +
+        (lost
+          ? 'here the spike is lost in the cross the opening’s hard edges make (the camera image). Their wings are about as bright as the spike: turn Soft edges on.'
+          : `the spike shows as a ${where.long ? 'long' : 'short'} line through it, at right angles to the strut (the camera image).${edges}`);
     else
       text =
         `The lens sends the light from each direction to its own height on the screen. Light that went straight past lands in the middle as the bright dot: the star${star}. ` +
-        `Light ${this.spreads()} sideways lands much wider, above and below it: the spike${spike}.`;
+        `Light ${this.spreads()} sideways lands ${where.text}: the spike${spike}.` +
+        edges;
     el.innerHTML = colourise(escapeHtml(text));
     el.hidden = false;
   }
@@ -1289,7 +1499,7 @@ export class DiffractionTab {
     const split = this.showingSplit();
     // The star: the lens alone.
     if (this.star) {
-      const sb = centralBand(this.star, this.star.length / 2 - 0.5);
+      const sb = centralBand(this.star, this.star.length / 2 - 0.5, STAR_TOL);
       const w = sb.leftRow !== null && sb.rightRow !== null ? `${inL((sb.rightRow - sb.leftRow) / this.star.length / L)} wide` : 'wider than the screen';
       lines.push(
         `${split ? 'The {star|star (grey)}' : 'The star'}: with nothing in the way the lens would make a dot ${w} between its dark fringes, ${sampleAt(this.star, 0).toFixed(1)}× the unobstructed light at its centre.`,
@@ -1297,7 +1507,8 @@ export class DiffractionTab {
     }
     if (data) {
       const onAxis = sampleAt(data, 0);
-      const band = centralBand(data, data.length / 2 - 0.5);
+      // The soft-edged dot has no side lobe that rises 2% after its dark fringe: take its edges as the first dips below 1% of its peak.
+      const band = this.soft ? dotEdges(data, data.length / 2 - 0.5) : centralBand(data, data.length / 2 - 0.5);
       const what = split ? 'All the light (black, measured)' : 'Measured';
       if (Math.max(onAxis, band.peak) < 0.05) {
         lines.push(`${what}: almost no light on the lens axis (${onAxis.toFixed(2)}×), so there is no dot to measure${settled ? '' : ' (settling)'}.`);
@@ -1320,17 +1531,30 @@ export class DiffractionTab {
       const sin = L / d;
       // A tilted wave lands about f·tanθ from the axis; the screen reaches 0.5 either side of it.
       const reach = sin < 1 ? (spec.f * sin) / Math.sqrt(1 - sin * sin) : Infinity;
-      const share = split ? `; beside the dot it is at most ${pct(this.spikeShare())} as bright as the star’s centre` : '';
+      const ratio = this.spikeOverWings();
+      const over =
+        ratio === null || ratio < 1.5
+          ? ''
+          : ratio >= 100
+            ? ', over a hundred times as bright as the lens’s own wings there'
+            : `, ${ratio >= 10 ? Math.round(ratio) : ratio.toFixed(1)}× as bright as the lens’s own wings there`;
+      const share = split ? `; beside the dot it is at most ${pct(this.spikeShare())} as bright as the star’s centre${over}` : '';
       const who = this.spreader();
-      // A thin strut's spike can be fainter than the wings the opening's own edges give the dot.
+      // With hard edges a thin strut's spike is no brighter than the wings the opening's own edges give the dot.
       const faint =
-        split && this.spikeShare() < 0.01
-          ? ' That is fainter than the cross the square opening’s own edges make, so it hardly shows in the camera image: look for it on the log graph.'
+        split && ratio !== null && ratio < 3
+          ? ` That is ${ratio < 1.5 ? 'no brighter than' : 'not much brighter than'} the wings the opening’s ${this.soft ? '' : 'hard '}edges give the dot, so it hardly stands out${this.soft ? '' : ': turn Soft edges on'}.`
           : '';
-      if (sin >= 1)
-        lines.push(`${name}: ${who} is thinner than a wavelength, so the light it spreads covers the whole screen${share}.${faint}`);
+      if (sin >= 0.999)
+        lines.push(
+          `${name}: ${who} is ${sin > 1.05 ? 'thinner than a wavelength' : 'about a wavelength wide'}, so the light it spreads covers the whole screen${share}.${faint}`,
+        );
       else if (reach > 0.5) lines.push(`${name}: the light ${who} spreads reaches past the ends of the screen${share}.${faint}`);
-      else lines.push(`${name}: the light ${who} spreads lands much wider than the dot, out to about ${inL(reach / L)} either side (its first dark fringe)${share}.${faint}`);
+      else {
+        const half = this.starHalf();
+        const wide = half === null || reach > 2 * half ? 'much wider than the dot' : 'only about as wide as the dot';
+        lines.push(`${name}: the light ${who} spreads lands ${wide}, out to about ${inL(reach / L)} either side (its first dark fringe)${share}.${faint}`);
+      }
     }
     return lines;
   }
@@ -1346,6 +1570,9 @@ export class DiffractionTab {
     return 'The simulation differs from the shadow-only reference: the obstructions stand at different distances, or close together, and the reference flattens them all into one cut-out.';
   }
 }
+
+/** An exposure for the page: ×1, ×30, ×300, ×3000. */
+const fmtExposure = (v: number) => (v < 10 ? v.toFixed(1).replace(/\.0$/, '') : String(Math.round(Number(v.toPrecision(2)))));
 
 const pct = (v: number) => (v >= 0.1 ? `${Math.round(v * 100)}%` : `${(v * 100).toPrecision(1)}%`);
 

@@ -241,7 +241,7 @@ export class WaveGraph {
       let k = Math.floor(n / 2);
       while (k + 1 < n && d.spike[k + 1] <= d.spike[k]) k++;
       const reach = ((k + 0.5) / n - 0.5) / d.lambda;
-      text += ` Also drawn: the star, the lens with nothing in the way, peaking at ${starPeak.toFixed(1)} times the unobstructed wave; and the spike, the light spread sideways by what stands in the lens’s opening, a low wide hump reaching about ${reach.toFixed(1)} λ either side of the centre.`;
+      text += ` Also drawn: the star, the lens with nothing in the way, peaking at ${starPeak.toFixed(1)} times the unobstructed wave; and the spike, the light spread sideways by what stands in the lens’s opening, ${reach * d.lambda >= 0.49 ? 'a wide, faint plateau running past the ends of the screen' : `faint light reaching about ${reach.toFixed(1)} λ either side of the centre`}.`;
     }
     return text;
   }
@@ -261,11 +261,26 @@ function niceTicks(top: number): number[] {
 }
 
 /**
- * The strip: the screen as it would glow, brightest where the light is. One
- * pixel per row. On a log scale, three decades below the peak run from dark
- * to full, so faint light (a focused star's spike) shows.
+ * Pixel level 0..1 for light at `rel` of full white at an exposure: times the
+ * exposure, clipped at white (the sensor saturates). Linear below that, so
+ * the sky stays dark where the light is a few thousandths of white.
  */
-export function drawStrip(canvas: HTMLCanvasElement, data: ArrayLike<number> | null, settled: boolean, log = false): void {
+export function expose(rel: number, exposure: number): number {
+  return Math.min(Math.max(rel * exposure, 0), 1);
+}
+
+/**
+ * The strip: the screen as it would glow, brightest where the light is. One
+ * pixel per row, on a gamma curve against its own peak. With an exposure (the
+ * lens on), it is lit like the camera image instead: the light as a share of
+ * `peak` times the exposure, clipped at white (expose).
+ */
+export function drawStrip(
+  canvas: HTMLCanvasElement,
+  data: ArrayLike<number> | null,
+  settled: boolean,
+  exposure?: { exposure: number; peak: number },
+): void {
   const n = data?.length ?? 1;
   if (canvas.width !== 1 || canvas.height !== n) {
     canvas.width = 1;
@@ -279,7 +294,11 @@ export function drawStrip(canvas: HTMLCanvasElement, data: ArrayLike<number> | n
   for (let k = 0; k < n; k++) {
     // Row k counts from the bottom; canvas rows from the top.
     const rel = data && peak > 0 ? Math.max(data[k], 0) / peak : 0;
-    const v = log ? Math.min(Math.max(1 + Math.log10(Math.max(rel, LOG_FLOOR)) / 3, 0), 1) : Math.pow(rel, 1 / 2.2);
+    const v = exposure
+      ? data && exposure.peak > 0
+        ? expose(Math.max(data[k], 0) / exposure.peak, exposure.exposure)
+        : 0
+      : Math.pow(rel, 1 / 2.2);
     const a = settled ? 1 : 0.6;
     const o = 4 * (n - 1 - k);
     img.data[o] = Math.round(255 * v * a);
