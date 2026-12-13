@@ -28,7 +28,7 @@
 // Then the Article tab (the default, with no hash): the Diffraction and One strut tabs' sections in
 // line and back in their tabs when those open, the strut-by-strut figures (Roman 12, Hubble 4 with a
 // parallel strut), the mirror shapes, the iPhone iris figure (12 spikes at f/1.8, 6 at f/4), the
-// photo placeholders, and the links to other tabs.
+// photos, and the links to other tabs.
 // Saves a screenshot to --out (default: $TMPDIR/diffraction-spikes-smoke).
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -501,7 +501,12 @@ try {
     (await inArticle('strut-views')) === 'panel-article' && (await inArticle('wave-views')) === 'panel-article' && (await inArticle('wave-controls')) === 'panel-article',
     'the One strut and Diffraction sections are in the article',
   );
-  check((await art.locator('.af-placeholder').count()) === 5, 'each photo still to add shows a placeholder');
+  check((await art.locator('.af-placeholder').count()) === 0, 'every photo is in place (no placeholders)');
+  await art.evaluate(() => Promise.all([...document.querySelectorAll('#panel-article img')].map((i) => { i.loading = 'eager'; return i.decode().catch(() => {}); })));
+  check(
+    await art.evaluate(() => [...document.querySelectorAll('#panel-article img')].every((i) => i.naturalWidth > 0)) && (await art.locator('#panel-article img').count()) === 7,
+    'the article’s 7 photos load',
+  );
 
   const roman = art.locator('[data-figure=build-roman]');
   await roman.scrollIntoViewIfNeeded();

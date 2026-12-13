@@ -718,3 +718,13 @@ body {
   .af-pair, .article-photo-pair, .article-blade { grid-template-columns: 1fr; }
   .af-controls { flex-wrap: wrap; }
 }
+
+/* Arrows drawn over a photo, in its own percent-of-width units. */
+.article-annotated { position: relative; }
+.article-arrows { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.article-arrows line { stroke: #f47230; stroke-width: 0.6; stroke-linecap: round; }
+.article-arrows marker path { fill: #f47230; }
+.article-arrows text {
+  font: 600 3.2px system-ui, sans-serif; text-anchor: middle; fill: #f47230;
+  stroke: #ffffff; stroke-width: 0.8px; paint-order: stroke; stroke-linejoin: round;
+}
