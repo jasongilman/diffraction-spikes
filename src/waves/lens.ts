@@ -43,7 +43,8 @@ export interface Lens {
  * Aperture 0.6 of the tank's height with f = 0.6 (f/1): the focus lands at
  * the screen's default place (0.85 of the width), and the Strut preset's tube
  * (at x = 0.48, up to 6λ wide at the default wavelength) fits in front of the
- * stops at 0.61.
+ * stops at 0.61; with the lens on, a wider tube stands further left
+ * (buildPreset's frontOf).
  */
 export const LENS_DEFAULT: Lens = { x0: 0.63, D: 0.6, f: 0.6, n: 1.5, edge: 0.01, stopDepth: BARRIER_DEPTH };
 

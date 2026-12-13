@@ -5,8 +5,9 @@
  * glowing strip and a graph, with an optional shadow-only reference, pinned
  * curves and a readout. A lens can be put in behind the obstructions, as in a
  * telescope: it focuses the waves to a dot on the screen (the star), and the
- * light an obstruction spreads lands beside the dot (the spike); the
- * reference is then the focal-plane one.
+ * light an obstruction spreads lands beside the dot (the spike). With the
+ * lens on, the graph can split the light into those two parts, and a camera
+ * image shows the star as a sensor at the focus would see it.
  *
  * It owns its state and its animation loop; the page (main.ts) tells it when
  * it is shown and when the theme changes.
@@ -35,7 +36,8 @@ import {
 } from '../waves/shapes';
 import { shadowReference } from '../waves/shadowReference';
 import { FOCAL, LENS_DEFAULT, lensGeometry, lensOutline, lensStops, rasterizeGlass, type Lens, type LensGeometry } from '../waves/lens';
-import { lensReference } from '../waves/lensReference';
+import { lensSplit, type LensSplit } from '../waves/lensReference';
+import { drawCameraImage } from '../waves/cameraImage';
 import { centralBand, fresnel } from '../waves/readout';
 import { FieldView } from '../waves/fieldView';
 import { WaveGraph, drawStrip, sampleAt, type Pin } from '../waves/waveGraph';
@@ -76,7 +78,11 @@ const PRESET_NOTES: Record<PresetId, string> = {
 };
 
 /** Added to the Strut preset's note while the lens is on. */
-const STRUT_LENS_NOTE = ' With the lens on, that spread light lands beside the star’s dot, as the spike.';
+const STRUT_LENS_NOTE = ' With the lens on, that spread light lands above and below the star’s dot, much wider than it, as the spike.';
+/** The camera image's size in pixels (square). */
+const CAMERA_PX = 200;
+/** The camera images span ±this many wavelengths of the screen (or all of it). */
+const CAMERA_HALF_L = 10;
 
 function $<T extends HTMLElement = HTMLElement>(id: string): T {
   const e = document.getElementById(id);
@@ -112,6 +118,8 @@ export class DiffractionTab {
   private speed = 1;
   private log = false;
   private showRef = false;
+  /** With the lens: split the screen's light into the star and the spike on the graph. */
+  private showSplit = true;
   /** The lens behind the obstructions, its focal length, and where the screen was before it went in. */
   private lens = false;
   private focal = LENS_DEFAULT.f;
@@ -131,7 +139,10 @@ export class DiffractionTab {
   private chunkStart = 0;
   private stepCarry = 0;
   private reference: Float64Array | null = null;
-  /** RMS difference between the settled curve and the reference, relative to the reference. */
+  /** With the lens: the star, the spike and their sum (null if an obstruction stands past the lens's face), and the star alone. */
+  private split: LensSplit | null = null;
+  private star: Float64Array | null = null;
+  /** RMS difference between the settled curve and the reference (with the lens: the calculated star plus spike), relative to it. */
   private refRms: number | null = null;
   /** What the glass texture holds ('off': none), and the array it was made in. */
   private glassKey = 'off';
@@ -146,6 +157,9 @@ export class DiffractionTab {
   private readonly graphHost = $('wave-graph-host');
   private readonly field: FieldView;
   private readonly graph = new WaveGraph();
+  private readonly camera = $('wave-camera');
+  private readonly cameraCanvas = $<HTMLCanvasElement>('wave-camera-canvas');
+  private readonly cameraOpen = $<HTMLCanvasElement>('wave-camera-open');
   private colors: FieldColors = { zero: [0.93, 0.94, 0.96], crest: [0.96, 0.45, 0.19], trough: [0.15, 0.49, 0.88], obstacle: [0.1, 0.12, 0.15] };
   private shown = false;
   private onScreen = true;
@@ -252,7 +266,7 @@ export class DiffractionTab {
       msg.textContent = reason;
       msg.hidden = false;
       $('wave-row').hidden = true;
-      for (const id of ['wave-play', 'wave-step', 'wave-restart', 'wave-log', 'wave-ref', 'wave-pin', 'wave-unpin', 'wave-lens', 'wave-focal']) $<HTMLButtonElement>(id).disabled = true;
+      for (const id of ['wave-play', 'wave-step', 'wave-restart', 'wave-log', 'wave-ref', 'wave-split', 'wave-pin', 'wave-unpin', 'wave-lens', 'wave-focal']) $<HTMLButtonElement>(id).disabled = true;
       return;
     }
     this.restartMeasure();
@@ -269,6 +283,8 @@ export class DiffractionTab {
     this.glassKey = 'off';
     this.glassBuf = null;
     this.reference = null;
+    this.split = null;
+    this.star = null;
     this.dirty.mask = this.dirty.ref = true;
     this.restartMeasure();
     this.renderControls();
@@ -451,12 +467,19 @@ export class DiffractionTab {
       this.dirty.field = true;
     }
     if (this.dirty.ref) {
-      this.reference = !this.showRef
-        ? null
-        : this.lens
-          ? lensReference(this.shapes, this.lensSpec, this.lambda, this.screenX, this.gridHeight, this.gridHeight)
-          : shadowReference(this.shapes, this.lambda, this.screenX, this.gridHeight);
+      if (this.lens) {
+        // The star and the spike: always worked out with the lens, for the camera image and the readout.
+        const args = [this.lensSpec, this.lambda, this.screenX, this.gridHeight, this.gridHeight] as const;
+        this.split = lensSplit(this.shapes, ...args);
+        this.star = this.split?.star ?? lensSplit([], ...args)!.star;
+        this.reference = null;
+      } else {
+        this.split = null;
+        this.star = null;
+        this.reference = this.showRef ? shadowReference(this.shapes, this.lambda, this.screenX, this.gridHeight) : null;
+      }
       this.dirty.ref = false;
+      this.renderLegend();
       this.dirty.graph = true;
     }
     if (this.dirty.field && tank && this.shown) {
@@ -476,6 +499,8 @@ export class DiffractionTab {
       st.shapes = String(this.shapes.length);
       st.refRms = this.refRms === null ? '' : this.refRms.toFixed(3);
       st.lens = this.lens ? 'on' : 'off';
+      st.split = this.showingSplit() ? 'on' : 'off';
+      st.camera = this.camera.hidden ? 'off' : 'on';
       st.lensF = this.focal.toFixed(4);
       st.lensD = LENS_DEFAULT.D.toFixed(4);
       st.screenX = this.screenX.toFixed(4);
@@ -515,11 +540,17 @@ export class DiffractionTab {
 
   // ---------------------------------------------------------------- editing
 
+  /** The preset's shapes; with the lens on, a wide strut or block stands further left, in front of the lens. */
+  private presetShapes(id: PresetId): Shape[] {
+    const spec = this.lensSpec;
+    return buildPreset(id, this.params, this.lens ? spec.x0 - spec.stopDepth : Infinity);
+  }
+
   private loadPreset(id: PresetId): void {
     this.preset = id;
     this.lastPreset = id;
     this.selected = -1;
-    this.setShapes(buildPreset(id, this.params));
+    this.setShapes(this.presetShapes(id));
     this.buildPresetSliders();
   }
 
@@ -535,7 +566,7 @@ export class DiffractionTab {
     const before = xExtent(this.shapes);
     this.shapes = next.slice(0, MAX_SHAPES).map((s) => this.tidy(s));
     // Compare with the preset as tidy() leaves it: its barriers can be clamped (e.g. the slits' tall bars).
-    if (this.preset && !sameShapes(this.shapes, buildPreset(this.preset, this.params).map((s) => this.tidy(s)))) {
+    if (this.preset && !sameShapes(this.shapes, this.presetShapes(this.preset).map((s) => this.tidy(s)))) {
       this.preset = null;
       this.buildPresetSliders();
     }
@@ -632,6 +663,15 @@ export class DiffractionTab {
     if (on === this.lens) return;
     this.lens = on;
     const spec = this.lensSpec;
+    let fromX = Math.min(spec.x0 - spec.stopDepth, xExtent(this.shapes)?.[0] ?? Infinity);
+    // A wide strut or block moves in front of the lens (and back when it goes).
+    if (this.preset) {
+      const next = this.presetShapes(this.preset).map((s) => this.tidy(s));
+      if (!sameShapes(this.shapes, next)) {
+        this.shapes = next;
+        fromX = Math.min(fromX, xExtent(next)?.[0] ?? Infinity);
+      }
+    }
     if (on) {
       this.screenBeforeLens = this.screenX;
       this.screenX = clamp(this.lensGeom.xF, this.screenMin(), ASPECT - 0.005);
@@ -639,7 +679,7 @@ export class DiffractionTab {
       this.screenX = clamp(this.screenBeforeLens ?? 0.85 * ASPECT, this.screenMin(), ASPECT - 0.005);
       this.screenBeforeLens = null;
     }
-    this.editMeasure(Math.min(spec.x0 - spec.stopDepth, xExtent(this.shapes)?.[0] ?? Infinity));
+    this.editMeasure(fromX);
     this.dirty.mask = this.dirty.ref = this.dirty.graph = true;
     this.renderControls();
     this.schedule();
@@ -712,6 +752,12 @@ export class DiffractionTab {
       this.renderControls();
       this.schedule();
     });
+    $('wave-split').addEventListener('click', () => {
+      this.showSplit = !this.showSplit;
+      this.dirty.graph = true;
+      this.renderControls();
+      this.schedule();
+    });
     $('wave-lens').addEventListener('click', () => this.setLens(!this.lens));
     const focal = $<HTMLInputElement>('wave-focal');
     focal.addEventListener('input', () => this.setFocal(FOCAL.min + ((FOCAL.max - FOCAL.min) * Number(focal.value)) / SLIDER_MAX));
@@ -765,7 +811,7 @@ export class DiffractionTab {
     // Show what fits: the slits are fitted within the field.
     this.params = fitParams(id, { ...this.params, [sp.key]: v });
     this.selected = -1;
-    this.setShapes(buildPreset(id, this.params));
+    this.setShapes(this.presetShapes(id));
   }
 
   private pin(): void {
@@ -861,7 +907,10 @@ export class DiffractionTab {
 
     $('wave-log').setAttribute('aria-pressed', String(this.log));
     $('wave-ref').setAttribute('aria-pressed', String(this.showRef));
-    $('wave-ref').textContent = this.lens ? 'Focal-plane reference' : 'Shadow-only reference';
+    // With the lens the reference gives way to the star-and-spike split.
+    $('wave-ref').hidden = this.lens;
+    $('wave-split').setAttribute('aria-pressed', String(this.showSplit));
+    this.camera.hidden = !this.lens;
     $('wave-lens').setAttribute('aria-pressed', String(this.lens));
     $('wave-focal-control').hidden = !this.lens;
     const focal = $<HTMLInputElement>('wave-focal');
@@ -899,11 +948,46 @@ export class DiffractionTab {
     this.field.render(this.shapes, this.selected, this.screenX, text);
   }
 
+  /** What the spread light comes from, for the legend and the text: the strut, or the obstructions. */
+  private spreader(): string {
+    return this.preset === 'strut' ? 'the strut' : this.shapes.length === 1 ? 'the obstruction' : 'the obstructions';
+  }
+
+  /** "the strut spreads", "the obstructions spread". */
+  private spreads(): string {
+    const who = this.spreader();
+    return `${who} ${who.endsWith('s') ? 'spread' : 'spreads'}`;
+  }
+
+  /**
+   * The star-and-spike split applies: something stands inside the lens's
+   * opening (a strut, a block) and nothing reaches past its edge. A slit's or
+   * an edge's barrier reaches past it and sets the opening itself, so there
+   * is no star to split off, and no spike.
+   */
+  private splitApplies(): boolean {
+    if (!this.lens || !this.split) return false;
+    const { across, inside, covered } = this.acrossLens();
+    return !covered && across.length > 0 && inside.length === across.length;
+  }
+
+  private showingSplit(): boolean {
+    return this.showSplit && this.splitApplies();
+  }
+
   private renderLegend(): void {
-    const items = [`<span><i class="swatch measured"></i>Measured (simulation)</span>`];
-    if (this.showRef) {
-      const name = this.lens ? 'Focal-plane reference (the lens’s opening minus the obstructions)' : 'Shadow-only reference';
-      items.push(`<span><i class="swatch reference"></i>${name}</span>`);
+    // The split is worked out with the reference, after the controls: its toggle is shown here.
+    $('wave-split').hidden = !this.splitApplies();
+    const items: string[] = [];
+    if (this.lens) {
+      items.push(`<span><i class="swatch measured"></i>Measured: all the light on the screen (simulation)</span>`);
+      if (this.showingSplit()) {
+        items.push(`<span class="legend-star"><i class="swatch star"></i>The star: the lens with nothing in the way</span>`);
+        items.push(`<span class="legend-spike"><i class="swatch spike"></i>The spike: the light ${this.spreads()}</span>`);
+      }
+    } else {
+      items.push(`<span><i class="swatch measured"></i>Measured (simulation)</span>`);
+      if (this.showRef) items.push(`<span><i class="swatch reference"></i>Shadow-only reference</span>`);
     }
     this.pins.forEach((p, k) => items.push(`<span><i class="swatch pin-${k + 1}"></i>Pinned: ${escapeHtml(p.label)}</span>`));
     $('wave-legend').innerHTML = items.join('');
@@ -926,6 +1010,8 @@ export class DiffractionTab {
       measured: data,
       settled,
       reference: this.reference,
+      star: this.showingSplit() ? this.split!.star : null,
+      spike: this.showingSplit() ? this.split!.spike : null,
       pins: this.pins,
       axisY: this.axisY(),
       hoverY: this.hoverY,
@@ -934,8 +1020,112 @@ export class DiffractionTab {
     });
     // The log strip is for the lens's faint spike; without the lens the strip keeps its gamma curve.
     drawStrip(this.strip, data, settled, this.log && this.lens);
+    this.drawCamera(data, settled);
     this.renderHoverTip(data);
     this.renderReadout();
+  }
+
+  /** The camera images (lens on): the lens alone, and the measured curve across the strut with the lens's own dot along it. */
+  private drawCamera(data: Float32Array | null, settled: boolean): void {
+    if (!this.lens) return;
+    const open = this.cameraOpen;
+    const c = this.cameraCanvas;
+    for (const cv of [open, c]) {
+      if (cv.width !== CAMERA_PX || cv.height !== CAMERA_PX) {
+        cv.width = CAMERA_PX;
+        cv.height = CAMERA_PX;
+      }
+    }
+    const star = this.star;
+    if (!star) return;
+    let peak = 0;
+    for (const v of star) peak = Math.max(peak, v);
+    // Both on the same scale, the open lens's peak at full white: the strut dims the dot as well as adding the spike.
+    // The middle of the screen, 20 λ across (all of it at long wavelengths), so the dot isn't lost.
+    const half = Math.min(0.5, CAMERA_HALF_L * this.lambda);
+    drawCameraImage(open, star, star, true, peak, half);
+    this.renderCameraText(star, half);
+    if (!data) {
+      const ctx = c.getContext('2d');
+      if (ctx) {
+        ctx.fillStyle = '#000';
+        ctx.fillRect(0, 0, c.width, c.height);
+      }
+      return;
+    }
+    drawCameraImage(c, data, star, settled, peak, half);
+  }
+
+  /** The camera's labels, its pink bracket along the spike, and its caption, for what stands in front of the lens. */
+  private renderCameraText(star: Float64Array, half: number): void {
+    const { across, inside, covered } = this.acrossLens();
+    const spiked = this.splitApplies();
+    const strut = spiked && this.preset === 'strut';
+    const p = this.preset;
+    const label = covered
+      ? 'No light gets through'
+      : across.length === 0
+        ? 'Nothing in the way'
+        : strut
+          ? 'With the strut'
+          : p === 'slit'
+            ? 'With the slit'
+            : p === 'double' || p === 'grating'
+              ? 'With the slits'
+              : p === 'edge'
+                ? 'With the edge'
+                : across.length === 1
+                  ? 'With the obstruction'
+                  : 'With the obstructions';
+    $('wave-camera-label').textContent = label;
+    const span = inL((2 * half) / this.lambda);
+    const face = `The sensor face-on, ${span} across, faint light brightened.`;
+    const edges = 'The fainter cross in both comes from the square opening’s own edges.';
+    const what = strut ? 'the strut' : inside.length === 1 ? 'the obstruction' : 'the obstructions';
+    let caption: string;
+    if (covered) caption = `${face} An obstruction covers the whole lens, so no light reaches the sensor.`;
+    else if (across.length === 0) caption = `${face} Nothing is in the way, so both images are the same: the dot, with the faint cross the square opening’s own edges make.`;
+    else if (spiked)
+      caption =
+        `${face} The tank is a cut across ${what}${strut ? '' : ' (it runs out of the page, like a strut)'}: its screen is the line down the middle of the right-hand image, with the light it measures. ` +
+        `${what.charAt(0).toUpperCase()}${what.slice(1)} ${inside.length === 1 ? 'spreads' : 'spread'} light up and down, so the dot stretches into a short line at right angles to ${strut ? 'the strut' : 'it'}, marked in pink: the spike. ${edges}`;
+    else
+      caption =
+        `${face} The tank is a cut across the barrier (it runs out of the page): its screen is the line down the middle of the right-hand image. ` +
+        'Here the barrier reaches past the lens’s edge and sets the opening itself, so the image is its pattern, focused: there is no separate spike.';
+    $('wave-camera-caption').textContent = caption;
+
+    // The pink bracket beside the dot, as long as the spike's bright middle (out to its first dark fringe).
+    const bracket = $('wave-camera-reach');
+    const tag = $('wave-camera-spike-tag');
+    bracket.hidden = tag.hidden = !spiked;
+    for (const el of this.camera.querySelectorAll<HTMLElement>('.wave-camera-strut')) el.hidden = !strut;
+    if (spiked && this.split) {
+      const sp = this.split.spike;
+      const n = sp.length;
+      let k = Math.floor(n / 2);
+      while (k + 1 < n && sp[k + 1] <= sp[k]) k++;
+      const reach = Math.min(((k + 0.5) / n - 0.5) / half, 1);
+      const sb = centralBand(star, star.length / 2 - 0.5);
+      const dot = sb.rightRow !== null ? Math.min((sb.rightRow + 0.5 - star.length / 2) / star.length / half, 0.5) : 0.1;
+      const top = 50 * (1 - reach);
+      bracket.style.top = `${top}%`;
+      bracket.style.height = `${100 * reach}%`;
+      bracket.style.left = `calc(${50 * (1 + dot)}% + 3px)`;
+      // Above the bracket's top, against the right edge (the label is wider than the room beside the bracket).
+      tag.style.left = 'auto';
+      tag.style.right = '5px';
+      tag.style.top = `max(4px, calc(${top}% - 1.6em))`;
+      tag.textContent = strut ? 'spike ⟂ strut' : 'spike';
+    }
+    const w = covered
+      ? 'nothing: no light gets through'
+      : across.length === 0
+        ? 'a bright dot with the faint cross of the square opening’s edges'
+        : spiked
+          ? `a bright dot stretched into a short line up and down, at right angles to ${strut ? 'the strut' : 'the obstruction'}: the spike`
+          : 'the barrier’s own focused pattern, with no separate spike';
+    this.cameraCanvas.setAttribute('aria-label', `The star as a camera’s sensor at the focus would see it: ${w}.`);
   }
 
   private renderHoverTip(data: Float32Array | null): void {
@@ -947,6 +1137,7 @@ export class DiffractionTab {
     }
     const parts = [`${(y / this.lambda).toFixed(1)} λ: ${sampleAt(data, y).toFixed(2)}`];
     if (this.reference) parts.push(`reference ${sampleAt(this.reference, y).toFixed(2)}`);
+    if (this.showingSplit()) parts.push(`star ${sampleAt(this.split!.star, y).toFixed(2)}`, `spike ${sampleAt(this.split!.spike, y).toFixed(3)}`);
     tip.textContent = parts.join(' · ');
     tip.hidden = false;
     tip.style.top = `${(0.5 - y) * 100}%`;
@@ -959,6 +1150,7 @@ export class DiffractionTab {
     const ext = xExtent(this.shapes);
     if (this.lens) {
       lines.push(...this.lensReadout(data, settled));
+      this.renderLensExplain();
     } else if (ext) {
       const dist = this.screenX - ext[1];
       const fr = fresnel(this.shapes, L, dist);
@@ -983,16 +1175,29 @@ export class DiffractionTab {
         `${where}: ${Math.round(onAxis * 100)}% of the unobstructed light. Nearest bright band: peak ${Math.round(band.peak * 100)}%, ${width}${settled ? '' : ' (settling)'}.`,
       );
     }
-    $('wave-readout').innerHTML = lines.map((l) => `<span>${escapeHtml(l)}</span>`).join('');
+    // Lens lines may name a curve in its colour: {star|…} and {spike|…}.
+    $('wave-readout').innerHTML = lines.map((l) => `<span>${colourise(escapeHtml(l))}</span>`).join('');
+    if (!this.lens) $('wave-lens-explain').hidden = true;
 
     let note = '';
     this.refRms = null;
     if (!this.tank) note = '';
     else if (!data) note = 'Waiting for the first waves to reach the screen…';
     else if (!settled) note = 'Settling: the pattern is still adjusting to the last change (the curve is faded until it has).';
-    else if (this.lens && this.showRef && !this.reference)
-      note = 'The focal-plane reference only covers obstructions in front of the lens: move them left of the lens to compare.';
-    else if (this.reference) {
+    else if (this.lens && !this.split && !this.acrossLens().covered)
+      note = 'Something reaches into the lens, so the star and the spike are not worked out (that covers only obstructions in front of the lens): make it smaller or move it left.';
+    else if (this.lens && this.split) {
+      // How closely the simulation follows the calculated star-plus-spike (for the smoke test); no note: the curves speak.
+      let se = 0;
+      let sr = 0;
+      for (let k = 0; k < data.length; k++) {
+        se += (data[k] - this.split.total[k]) ** 2;
+        sr += this.split.total[k] ** 2;
+      }
+      this.refRms = sr > 0 ? Math.sqrt(se / sr) : null;
+      if (this.showingSplit() && !this.log && this.spikeShare() < 0.15)
+        note = `On this linear scale the spike is a low, wide hump (beside the dot it is ${pct(this.spikeShare())} as bright as the star’s centre): turn on Log scale to see how far it reaches.`;
+    } else if (this.reference) {
       let se = 0;
       let sr = 0;
       for (let k = 0; k < data.length; k++) {
@@ -1000,14 +1205,72 @@ export class DiffractionTab {
         sr += this.reference[k] ** 2;
       }
       this.refRms = sr > 0 ? Math.sqrt(se / sr) : null;
-      // The focused curve is steep, so a small shift of the dot is a large RMS: allow more with the lens.
-      if (this.refRms !== null && this.refRms > (this.lens ? 0.2 : 0.1)) note = this.differenceNote();
+      if (this.refRms !== null && this.refRms > 0.1) note = this.differenceNote();
     }
     $('wave-note').textContent = note;
     $('wave-status').textContent = !this.tank ? '' : this.paused ? 'Paused' : !settled && data ? 'Settling…' : '';
   }
 
-  /** The readout's lines with the lens on: where the screen is, the dot, and the strut's spike. */
+  /**
+   * The spike where it shows, beside the dot (outside the star's dark fringes),
+   * as a share of the star's peak; 0 if there is no split. (Under the dot the
+   * spike is light the strut takes out of the star, not light it adds.)
+   */
+  private spikeShare(): number {
+    if (!this.split) return 0;
+    const { star, spike } = this.split;
+    const n = star.length;
+    const band = centralBand(star, n / 2 - 0.5);
+    const lo = band.leftRow ?? -1;
+    const hi = band.rightRow ?? n;
+    let a = 0;
+    let b = 0;
+    for (let k = 0; k < n; k++) {
+      b = Math.max(b, star[k]);
+      if (k <= lo || k >= hi) a = Math.max(a, spike[k]);
+    }
+    return b > 0 ? a / b : 0;
+  }
+
+  /** Obstructions across the lens's opening: all of them, those wholly inside it (a strut), and whether one covers it. */
+  private acrossLens() {
+    const half = LENS_DEFAULT.D / 2;
+    const across = blockedIntervals(this.shapes).filter(([a, b]) => b > -half && a < half);
+    const inside = across.filter(([a, b]) => a > -half && b < half);
+    const covered = across.some(([a, b]) => a <= -half && b >= half);
+    return { across, inside, covered };
+  }
+
+  /** The plain account of what the lens shows, above the readout. */
+  private renderLensExplain(): void {
+    const el = $('wave-lens-explain');
+    const split = this.showingSplit();
+    const star = split ? ' (the {star|grey curve})' : '';
+    const spike = split ? ' (the {spike|pink curve}, a low wide hump centred on the dot)' : '';
+    const { across, inside, covered } = this.acrossLens();
+    let text: string;
+    if (covered) text = 'An obstruction covers the whole lens, so no light reaches the screen: move it or choose a preset.';
+    else if (across.length === 0)
+      text = `With nothing in the way, the lens sends all the light from straight ahead to one height on the screen: one bright dot, the star${star}. Its faint wings come from the edges of the opening. Choose Strut to see what a strut adds.`;
+    else if (across.length > inside.length)
+      text =
+        'The lens sends the light from each direction to its own height on the screen. Here the barrier reaches past the lens’s edge, so it, not the lens, sets the opening: ' +
+        'what lands on the screen is the barrier’s own pattern, focused, not a star with a spike. Choose Strut or Block to see a spike.';
+    else if (inside.length === 1 && this.preset === 'strut')
+      text =
+        `We look along the strut, so it shows end-on as a circle, and the lens sends the light from each direction to its own height on the screen. ` +
+        `Light that went straight past the strut lands in the middle as the bright dot: the star${star}. ` +
+        `Light the strut spread sideways lands much wider, above and below the dot: the spike${spike}, which in a photo is the line through the star (the camera image). ` +
+        `A thinner strut spreads its light wider, so its spike is longer and fainter.`;
+    else
+      text =
+        `The lens sends the light from each direction to its own height on the screen. Light that went straight past lands in the middle as the bright dot: the star${star}. ` +
+        `Light ${this.spreads()} sideways lands much wider, above and below it: the spike${spike}.`;
+    el.innerHTML = colourise(escapeHtml(text));
+    el.hidden = false;
+  }
+
+  /** The readout's lines with the lens on: where the screen is, the star, the measured dot, and the spike. */
   private lensReadout(data: Float32Array | null, settled: boolean): string[] {
     const L = this.lambda;
     const spec = this.lensSpec;
@@ -1021,59 +1284,59 @@ export class DiffractionTab {
           ? `Screen ${inL(-off / L)} nearer the lens than the focal plane.`
           : `Screen ${inL(off / L)} past the focal plane.`;
     lines.push(`Lens: focal length ${inL(spec.f / L)}, ${inL(spec.D / L)} across. ${where}`);
-    const half = spec.D / 2;
-    // Obstructions across the opening: wholly inside it (a strut) or reaching past its edge (a slit's or edge's barrier).
-    const across = blockedIntervals(this.shapes).filter(([a, b]) => b > -half && a < half);
-    const inside = across.filter(([a, b]) => a > -half && b < half);
-    const covered = across.some(([a, b]) => a <= -half && b >= half);
-    if (covered) {
-      lines.push('An obstruction covers the whole lens, so no light reaches the focus.');
-      return lines;
+    const { across, inside, covered } = this.acrossLens();
+    if (covered) return lines;
+    const split = this.showingSplit();
+    // The star: the lens alone.
+    if (this.star) {
+      const sb = centralBand(this.star, this.star.length / 2 - 0.5);
+      const w = sb.leftRow !== null && sb.rightRow !== null ? `${inL((sb.rightRow - sb.leftRow) / this.star.length / L)} wide` : 'wider than the screen';
+      lines.push(
+        `${split ? 'The {star|star (grey)}' : 'The star'}: with nothing in the way the lens would make a dot ${w} between its dark fringes, ${sampleAt(this.star, 0).toFixed(1)}× the unobstructed light at its centre.`,
+      );
     }
     if (data) {
-      const n = data.length;
       const onAxis = sampleAt(data, 0);
-      const band = centralBand(data, n / 2 - 0.5);
+      const band = centralBand(data, data.length / 2 - 0.5);
+      const what = split ? 'All the light (black, measured)' : 'Measured';
       if (Math.max(onAxis, band.peak) < 0.05) {
-        lines.push(`On the lens axis: almost no light (${onAxis.toFixed(2)}× the unobstructed light), so there is no dot to measure${settled ? '' : ' (settling)'}.`);
+        lines.push(`${what}: almost no light on the lens axis (${onAxis.toFixed(2)}×), so there is no dot to measure${settled ? '' : ' (settling)'}.`);
       } else {
         const width =
-          band.leftRow !== null && band.rightRow !== null ? `${inL((band.rightRow - band.leftRow) / n / L)} wide` : 'wider than the screen on one side';
-        const caveat =
+          band.leftRow !== null && band.rightRow !== null ? `${inL((band.rightRow - band.leftRow) / data.length / L)} wide` : 'wider than the screen on one side';
+        const why =
           across.length > inside.length
             ? '; here the slit or edge, not the lens, sets the opening'
             : inside.length > 0
-              ? ' with nothing in the way (something across the middle of the lens narrows it)'
+              ? `; ${this.spreader()} ${this.spreader().endsWith('s') ? 'block' : 'blocks'} part of the lens, so it is dimmer than the star alone`
               : '';
-        lines.push(
-          `On the lens axis: ${onAxis.toFixed(1)}× the unobstructed light. The star (the bright dot) is ${width} between the dark fringes either side; the whole lens would make it about ${inL(1 / geo.sinMax)}${caveat}${settled ? '' : ' (settling)'}.`,
-        );
+        lines.push(`${what}: ${onAxis.toFixed(1)}× the unobstructed light on the lens axis, a dot ${width}${why}${settled ? '' : ' (settling)'}.`);
       }
     }
     // One obstruction inside the opening and nothing else across it: its spread light is a spike through the dot.
     if (inside.length === 1 && across.length === 1) {
       const d = inside[0][1] - inside[0][0];
-      const what = this.preset === 'strut' ? 'strut' : 'obstruction';
+      const name = split ? 'The {spike|spike (pink)}' : 'The spike';
       const sin = L / d;
       // A tilted wave lands about f·tanθ from the axis; the screen reaches 0.5 either side of it.
       const reach = sin < 1 ? (spec.f * sin) / Math.sqrt(1 - sin * sin) : Infinity;
+      const share = split ? `; beside the dot it is at most ${pct(this.spikeShare())} as bright as the star’s centre` : '';
+      const who = this.spreader();
+      // A thin strut's spike can be fainter than the wings the opening's own edges give the dot.
+      const faint =
+        split && this.spikeShare() < 0.01
+          ? ' That is fainter than the cross the square opening’s own edges make, so it hardly shows in the camera image: look for it on the log graph.'
+          : '';
       if (sin >= 1)
-        lines.push(`The ${what}’s spike: the ${what} is thinner than a wavelength, so its light spreads across the whole lens and the spike runs the length of the screen.`);
-      else if (reach > 0.5)
-        lines.push(`The ${what}’s spike: its light spreads so wide that its first dark fringe would land off the screen, so the spike runs the length of the screen.`);
-      else
-        lines.push(`The ${what}’s spike: the light it spreads lands beside the dot, out to about ${inL(reach / L)} either side, where its first dark fringe is.`);
+        lines.push(`${name}: ${who} is thinner than a wavelength, so the light it spreads covers the whole screen${share}.${faint}`);
+      else if (reach > 0.5) lines.push(`${name}: the light ${who} spreads reaches past the ends of the screen${share}.${faint}`);
+      else lines.push(`${name}: the light ${who} spreads lands much wider than the dot, out to about ${inL(reach / L)} either side (its first dark fringe)${share}.${faint}`);
     }
     return lines;
   }
 
   private differenceNote(): string {
     const L = this.lambda;
-    if (this.lens) {
-      if (this.shapes.some((s) => s.kind === 'circle'))
-        return 'The simulation differs from the focal-plane reference, which treats the lens as ideal and every obstruction as a flat cut-out at the lens: the waves bend round the circle’s curved sides first.';
-      return 'The simulation differs from the focal-plane reference, which treats the lens as ideal and flattens the obstructions into one cut-out at the lens.';
-    }
     if (this.shapes.some((s) => s.kind === 'circle'))
       return 'The simulation differs from the shadow-only reference: the waves bend round the circle’s curved sides, which a flat cut-out doesn’t have.';
     const deep = this.shapes.find((s) => s.kind === 'rect' && s.w > 2 * L);
@@ -1082,6 +1345,13 @@ export class DiffractionTab {
       return 'The simulation differs from the shadow-only reference: a turned shape presents slanted faces to the waves, which a flat cut-out doesn’t have.';
     return 'The simulation differs from the shadow-only reference: the obstructions stand at different distances, or close together, and the reference flattens them all into one cut-out.';
   }
+}
+
+const pct = (v: number) => (v >= 0.1 ? `${Math.round(v * 100)}%` : `${(v * 100).toPrecision(1)}%`);
+
+/** {star|text} and {spike|text} (in escaped text) become spans in the curves' colours. */
+function colourise(s: string): string {
+  return s.replace(/\{(star|spike)\|([^}]*)\}/g, '<span class="c-$1">$2</span>');
 }
 
 function escapeHtml(s: string): string {

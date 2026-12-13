@@ -19,8 +19,9 @@
 // Diffraction tab: the URL hash, the ripple tank running, Pause and Step, the
 // default Strut preset (a round tube end-on), the single slit settling close to the shadow-only reference, preset
 // sliders, dragging a circle, moving the screen, the log scale, pinning a curve, the lens (the screen moves
-// to its focus, a bright dot on the axis near the focal-plane reference, the strut's spike either side of
-// it on the log scale, and back off), and loading the page at #diffraction.
+// to its focus, a bright dot on the axis near the calculated star-plus-spike, the split into the star and
+// the spike on the graph, the camera image with the spike at right angles to the strut, the strut's spike
+// either side of the dot on the log scale, and back off), and loading the page at #diffraction.
 // Then the One strut tab: the URL hash, the 3D scene moving, the walkthrough, turning the strut (slider
 // and drag) without a recompute, the width slider recomputing, the camera buttons, the turn and tilt
 // sliders, Only the light the strut spreads, and loading #strut.
@@ -383,7 +384,18 @@ try {
     'the screen moves to the lens’s focus',
   );
   check((await page.locator('.lens-glass').count()) === 1 && (await page.locator('.lens-stop').count()) === 2, 'the lens and its two stops are drawn');
-  check(/focal-plane reference/i.test(await page.textContent('#wave-legend')), 'with the lens, the reference is the focal-plane one');
+  check(
+    (await page.isVisible('#wave-split')) && !(await page.isVisible('#wave-ref')) && (await page.getAttribute('#wave-split', 'aria-pressed')) === 'true',
+    'with the lens, Star and spike (on) takes the reference’s place',
+  );
+  check(
+    /the star: the lens with nothing in the way/i.test(await page.textContent('#wave-legend')) && /the spike: the light the strut spreads/i.test(await page.textContent('#wave-legend')),
+    'the legend names the star and the spike',
+  );
+  check(
+    (await page.isVisible('#wave-camera')) && (await page.isVisible('#wave-lens-explain')) && /along the strut/.test(await page.textContent('#wave-lens-explain')),
+    'with the lens, the camera image and the plain account of what the lens shows appear',
+  );
   const lensT0 = Date.now();
   await page.waitForFunction(() => document.getElementById('wave-stage').dataset.settled === 'true', null, { timeout: 240000 });
   const lensSettle = (Date.now() - lensT0) / 1000;
@@ -397,7 +409,41 @@ try {
     return best[1] / document.querySelector('.wave-graph-svg').getBoundingClientRect().height;
   });
   check(Math.abs(brightest - 0.5) < 0.01, 'the focused dot is brightest at the centre of the screen');
-  check(lensRms > 0 && lensRms < 0.3, `the focused strut matches the focal-plane reference (RMS difference ${lensRms})`);
+  check(lensRms > 0 && lensRms < 0.3, `the focused strut matches the calculated star plus spike (RMS difference ${lensRms})`);
+  check(
+    (await page.locator('.wave-graph-svg .star').count()) === 1 &&
+      (await page.locator('.wave-graph-svg .spike').count()) === 1 &&
+      (await page.locator('.wave-graph-svg .spike-label').count()) === 1 &&
+      (await page.locator('#wave-readout .c-spike').count()) > 0,
+    'the graph draws the star and the spike, named, and the readout refers to them by colour',
+  );
+  // The camera image: the spike runs up and down (across the strut), brighter than the opening's own cross along it.
+  const arms = await page.evaluate(() => {
+    const c = document.getElementById('wave-camera-canvas');
+    const { data } = c.getContext('2d').getImageData(0, 0, c.width, c.height);
+    const N = c.width;
+    const at = (i, j) => data[4 * (j * N + i)];
+    let up = 0;
+    let side = 0;
+    const m = N / 2;
+    for (let t = Math.round(0.08 * N); t < Math.round(0.25 * N); t++) {
+      up += at(m, m - t) + at(m, m + t);
+      side += at(m - t, m) + at(m + t, m);
+    }
+    return { up, side, centre: at(m, m) };
+  });
+  check(
+    (await page.isVisible('#wave-camera-reach')) && /spike ⟂ strut/.test(await page.textContent('#wave-camera-spike-tag')) && /short line at right angles to the strut/.test(await page.textContent('#wave-camera-caption')),
+    'the camera marks the spike in pink beside the dot, and its caption says what the strut does',
+  );
+  check(arms.centre > 150 && arms.up > 1.3 * arms.side, `the camera image shows a dot with the spike running across the strut (up ${arms.up}, along ${arms.side})`);
+  await page.click('#wave-split');
+  check(
+    (await page.locator('.wave-graph-svg .spike').count()) === 0 && !/the spike:/i.test(await page.textContent('#wave-legend')) && (await wave('split')) === 'off',
+    'Star and spike off takes the two curves away',
+  );
+  await page.click('#wave-split');
+  check((await page.locator('.wave-graph-svg .spike').count()) === 1 && (await wave('split')) === 'on', 'and on brings them back');
   if ((await page.getAttribute('#wave-log', 'aria-pressed')) !== 'true') await page.click('#wave-log');
   // Read the measured curve back off the log-scale graph: x runs over three decades below the graph's top.
   const wings = await page.evaluate(() => {
@@ -405,7 +451,8 @@ try {
     const W = Number(svg.getAttribute('width'));
     const H = Number(svg.getAttribute('height'));
     const pts = document.querySelector('.wave-graph-svg .measured').getAttribute('d').split(/[ML]/).filter(Boolean).map((t) => t.split(',').map(Number));
-    const v = pts.map(([x, y]) => ({ y: 0.5 - y / H, v: 10 ** (3 * ((x - 4) / (W - 44) - 1)) }));
+    const dec = Number(svg.dataset.decades);
+    const v = pts.map(([x, y]) => ({ y: 0.5 - y / H, v: 10 ** (dec * ((x - 4) / (W - 44) - 1)) }));
     const top = Math.max(...v.map((p) => p.v));
     const mean = (a, b, sign = 0) => {
       const sel = v.filter((p) => Math.abs(p.y) >= a && Math.abs(p.y) <= b && (sign === 0 || Math.sign(p.y) === sign));
@@ -419,6 +466,20 @@ try {
   );
   await page.locator('#wave-field-box').scrollIntoViewIfNeeded();
   await page.screenshot({ path: join(outDir, 'diffraction-lens.png'), fullPage: true });
+  // A slit's barrier reaches past the lens's edge: no star to split off, so no spike.
+  await page.click('[data-wave-preset=slit]');
+  await page.waitForFunction(() => document.getElementById('wave-split').hidden, null, { timeout: 20000 });
+  check(
+    !/the spike/i.test(await page.textContent('#wave-legend')) &&
+      (await page.locator('.wave-graph-svg .spike').count()) === 0 &&
+      !(await page.isVisible('#wave-camera-reach')) &&
+      /no separate spike/.test(await page.textContent('#wave-camera-caption')) &&
+      /not a star with a spike/.test(await page.textContent('#wave-lens-explain')),
+    'with the slit and the lens, Star and spike is not offered and nothing is called a spike',
+  );
+  await page.click('[data-wave-preset=strut]');
+  await page.waitForFunction(() => !document.getElementById('wave-split').hidden, null, { timeout: 20000 });
+  check((await wave('split')) === 'on', 'back on Strut, Star and spike returns');
   check((await page.locator('.lens-focus-tick').count()) === 2, 'the focus is marked at the field’s edges, clear of the screen’s knob');
   // The focal-length slider: the focus and the screen move together, and the dot comes back on the axis.
   const f0 = await wave('lensF');
@@ -443,8 +504,11 @@ try {
     (await wave('lens')) === 'off' &&
       Math.abs(Number(await wave('screenX')) - sx0) < 1e-3 &&
       (await page.locator('.lens-glass').count()) === 0 &&
-      !(await page.isVisible('#wave-focal')),
-    'turning the lens off takes it out and puts the screen back',
+      !(await page.isVisible('#wave-focal')) &&
+      !(await page.isVisible('#wave-camera')) &&
+      !(await page.isVisible('#wave-split')) &&
+      !(await page.isVisible('#wave-lens-explain')),
+    'turning the lens off takes it out (and the camera image and Star and spike with it) and puts the screen back',
   );
   check(/shadow-only reference/i.test(await page.textContent('#wave-legend')) && (await wave('settled')) === 'false', 'without the lens, the shadow-only reference returns and the curve settles again');
   for (const id of ['double', 'grating']) {
@@ -592,7 +656,10 @@ try {
     (await inArticle('strut-views')) === 'panel-article' && (await inArticle('wave-views')) === 'panel-article' && (await inArticle('wave-controls')) === 'panel-article',
     'the One strut and Diffraction sections are in the article',
   );
-  check((await art.locator('#panel-article #wave-lens').count()) === 1, 'the article’s ripple tank has the Lens button');
+  check(
+    (await art.locator('#panel-article #wave-lens').count()) === 1 && (await art.locator('#panel-article #wave-camera').count()) === 1,
+    'the article’s ripple tank has the Lens button and the camera image',
+  );
   check((await art.locator('.af-placeholder').count()) === 0, 'every photo is in place (no placeholders)');
   await art.evaluate(() => Promise.all([...document.querySelectorAll('#panel-article img')].map((i) => { i.loading = 'eager'; return i.decode().catch(() => {}); })));
   check(

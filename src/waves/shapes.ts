@@ -292,7 +292,11 @@ function gapsFor(count: number, gap: number, spacing: number): [number, number][
   return out;
 }
 
-export function buildPreset(id: PresetId, params: PresetParams): Shape[] {
+/**
+ * The preset's shapes. `frontOf`: a lens's front (x); the strut and the block
+ * stand at BARRIER_X, or further left if they are too wide to fit in front of it.
+ */
+export function buildPreset(id: PresetId, params: PresetParams, frontOf = Infinity): Shape[] {
   const p = fitParams(id, params);
   switch (id) {
     case 'slit':
@@ -305,9 +309,9 @@ export function buildPreset(id: PresetId, params: PresetParams): Shape[] {
       return [barrier(-BARRIER_REACH, 0)];
     case 'strut':
       // A round tube, like Roman's, seen end-on.
-      return [{ kind: 'circle', x: BARRIER_X, y: 0, r: p.tube / 2 }];
+      return [{ kind: 'circle', x: Math.min(BARRIER_X, frontOf - p.tube / 2), y: 0, r: p.tube / 2 }];
     case 'block':
-      return [{ kind: 'rect', x: BARRIER_X, y: 0, w: p.side, h: p.side, angle: 0 }];
+      return [{ kind: 'rect', x: Math.min(BARRIER_X, frontOf - p.side / 2), y: 0, w: p.side, h: p.side, angle: 0 }];
     case 'open':
       return [];
   }

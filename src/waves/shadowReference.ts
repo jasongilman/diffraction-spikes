@@ -87,8 +87,13 @@ export function samplesFor(window: number, step: number): number {
  * The plane wave just past the shapes treated as one flat cut-out (see the
  * top of this file), carried from their right-hand edge to x = toX, on a
  * window WINDOW tall sampled about every `step`. Wavenumber k per tank unit.
+ *
+ * With `blocked`, the complement instead: the light the cut-out stops, as if
+ * the shapes were the only openings (Babinet). Everything here is linear in
+ * the transmission, so the open wave carried to toX, exp(ikL), minus the
+ * blocked field is the field past the shapes.
  */
-export function thinScreenField(shapes: readonly Shape[], k: number, toX: number, step: number): SampledField {
+export function thinScreenField(shapes: readonly Shape[], k: number, toX: number, step: number, blocked = false): SampledField {
   const ext = xExtent(shapes);
   const L = ext ? Math.max(toX - ext[1], 0) : 0;
   const iv = blockedIntervals(shapes);
@@ -99,7 +104,8 @@ export function thinScreenField(shapes: readonly Shape[], k: number, toX: number
   const trans = (y: number) => {
     const yc = Math.max(-CONTINUE_FROM, Math.min(CONTINUE_FROM, y));
     const a = yc - d / 2;
-    return 1 - blockedFraction(iv, a, a + d);
+    const open = 1 - blockedFraction(iv, a, a + d);
+    return blocked ? 1 - open : open;
   };
   const top = trans(CONTINUE_FROM + d);
   const bottom = trans(-CONTINUE_FROM - d);

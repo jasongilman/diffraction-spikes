@@ -694,10 +694,22 @@
           </p>
           <p>
             The light the strut spreads sideways comes in slightly tilted, and the lens sends tilted
-            light to the side of the dot, further out the more it is tilted. So it lands as a faint
-            line up and down the screen through the dot: the strut’s spike, seen from the side. It
-            runs at right angles to the strut. Turn on <strong>Log scale</strong> to see it. A
+            light to the side of the dot, further out the more it is tilted. So it lands above and
+            below the dot, much wider than it: the strut’s spike, seen from the side.
+            <strong>Star and spike</strong> (under the graph) draws the two parts: the grey curve is
+            the star, what the lens makes with nothing in the way, and the pink curve is the light
+            the strut spreads. The black curve, all the light the simulation measures, is the star
+            with the spike taken away, as waves: they interfere, so in the middle the strut takes
+            light out of the dot, and away from the dot the strut’s light is all there is. A
             thinner strut spreads its light wider, so its spike is longer and fainter.
+          </p>
+          <p>
+            The tank is a slice across the strut, so the screen is one line across the star’s
+            image. The camera image under the graph puts that line back into a picture: the dot,
+            stretched into a short line at right angles to the strut, as in a telescope’s photos.
+            With a slit or an edge the barrier reaches past the lens’s edge and sets the opening
+            itself, so there is no star to split off and no spike: the split is offered only for
+            something standing inside the lens’s opening, such as Strut or Block.
           </p>
           <p>
             The lens is glass that slows the waves (they get shorter inside it) without reflecting
@@ -755,6 +767,7 @@
           <div class="btn-group" role="group" aria-label="Graph">
             <button type="button" class="btn" id="wave-log" aria-pressed="false">Log scale</button>
             <button type="button" class="btn" id="wave-ref" aria-pressed="false">Shadow-only reference</button>
+            <button type="button" class="btn" id="wave-split" aria-pressed="true" hidden>Star and spike</button>
             <button type="button" class="btn" id="wave-pin">Pin curve</button>
             <button type="button" class="btn" id="wave-unpin">Clear pins</button>
           </div>
@@ -784,16 +797,54 @@
             near, below 0.1 far. Drag the screen to see the change.
           </p>
           <p>
-            With the lens on, the reference is the <strong>focal-plane reference</strong>: what an
-            ideal lens of the same opening makes of the light that gets past the obstructions
-            (treated as flat cut-outs at the lens). The curve’s peak is many times 1, because the
-            lens gathers the light of its whole opening into the dot. At long wavelengths the dot is
-            a touch brighter just in front of the focal plane than on it; the reference shows that
-            too.
+            With the lens on, <strong>Star and spike</strong> splits the screen’s light in two (it
+            replaces the reference). Grey, <em>the star</em>: what the lens alone makes, with
+            nothing in the way; its peak is many times 1, because the lens gathers the light of its
+            whole opening into the dot. Pink, <em>the spike</em>: the light the strut spreads,
+            worked out as the pattern of a strip as wide as the strut with everything else dark
+            (Babinet’s principle: the opening minus that strip is the opening with the strut in
+            it). The two are calculated, treating the lens as ideal and the strut as a flat
+            cut-out; the black curve, from the simulation, is the star with the spike taken away, as
+            waves (they interfere: in the middle the strut takes light out of the dot; away from it
+            the strut’s light is all there is). The spike is broad and faint: on the
+            linear scale it is a low hump, so use <strong>Log scale</strong> to see how far it
+            reaches.
           </p>
         </div>
-        <p class="wave-readout" id="wave-readout" aria-live="polite"></p>
-        <p class="wave-note" id="wave-note"></p>
+        <div class="wave-explain">
+          <div class="wave-explain-text">
+            <p class="wave-lens-explain" id="wave-lens-explain" hidden></p>
+            <p class="wave-readout" id="wave-readout" aria-live="polite"></p>
+            <p class="wave-note" id="wave-note"></p>
+          </div>
+          <figure class="wave-camera" id="wave-camera" hidden>
+            <div class="wave-camera-title">What a camera at the focus sees</div>
+            <div class="wave-camera-pair">
+              <div class="wave-camera-cell">
+                <div class="wave-camera-box">
+                  <canvas id="wave-camera-open" class="wave-camera-canvas" width="200" height="200" role="img" aria-label="The star through the lens alone: a dot, with the faint cross of the square opening’s edges"></canvas>
+                </div>
+                <div class="wave-camera-label">The lens alone</div>
+              </div>
+              <div class="wave-camera-cell">
+                <div class="wave-camera-box">
+                  <canvas id="wave-camera-canvas" class="wave-camera-canvas" width="200" height="200" role="img" aria-label="The star as a camera’s sensor at the focus would see it"></canvas>
+                  <span class="wave-camera-reach" id="wave-camera-reach" aria-hidden="true"></span>
+                  <span class="wave-camera-spike" id="wave-camera-spike-tag" aria-hidden="true">spike ⟂ strut</span>
+                  <span class="wave-camera-strut" aria-hidden="true"><i></i>strut</span>
+                </div>
+                <div class="wave-camera-label" id="wave-camera-label">With the strut</div>
+              </div>
+            </div>
+            <figcaption id="wave-camera-caption">
+              The sensor face-on, faint light brightened. The tank is a cut across the strut: its
+              screen is the line down the middle of the right-hand image, with the light it
+              measures. The strut spreads light up and down, so the dot stretches into a short line
+              at right angles to the strut, marked in pink: the spike. The fainter cross in both
+              comes from the square opening’s own edges.
+            </figcaption>
+          </figure>
+        </div>
       </div>
     </section>
     </div>

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { COURANT, PML_CELLS as P, coverage, discreteK, gridWavenumber, materialIndex } from '../src/waves/scheme';
 import { CpuTank } from '../src/waves/stepper';
-import { rasterize, type Shape } from '../src/waves/shapes';
-import { designSag, lensGeometry, lensStops, rasterizeGlass, type Lens } from '../src/waves/lens';
-import { lensReference } from '../src/waves/lensReference';
+import { BARRIER_X, buildPreset, defaultParams, rasterize, type Shape } from '../src/waves/shapes';
+import { LENS_DEFAULT, designSag, lensGeometry, lensStops, rasterizeGlass, type Lens } from '../src/waves/lens';
+import { inFrontOfLens, lensReference, lensSplit } from '../src/waves/lensReference';
 
 const rmsRel = (a: ArrayLike<number>, b: ArrayLike<number>) => {
   let se = 0;
@@ -250,5 +250,57 @@ describe('focal-plane reference', () => {
 
   it('only covers obstructions in front of the lens', () => {
     expect(lensReference([{ kind: 'circle', x: l.x0, y: 0, r: 0.01 }], l, lam, focus(l), rows, H)).toBeNull();
+  });
+
+  // ---- the star and the spike
+  const halfWidth = (I: Float64Array) => {
+    // Half-width at half the peak, outward from the centre.
+    const c = rows / 2;
+    let r = c;
+    while (r < rows - 1 && I[r] > I[c] / 2) r++;
+    return (r - c) / rows;
+  };
+
+  it('splits the screen’s light: open lens minus the strut’s strip is the light past the strut (Babinet)', () => {
+    const d = 0.1 * l.D;
+    for (const shapes of [bar(d), [{ kind: 'circle', x: l.x0 - 0.05, y: 0.02, r: d / 2 } as Shape]]) {
+      const split = lensSplit(shapes, l, lam, focus(l), rows, H)!;
+      const direct = lensReference(shapes, l, lam, focus(l), rows, H)!;
+      expect(rmsRel(split.total, direct)).toBeLessThan(1e-6);
+    }
+  });
+
+  it('the star is the open lens’s dot, D²/(λf) at its centre; the spike is the strip’s, (d/D)² of that and wider', () => {
+    const d = 0.1 * l.D;
+    const split = lensSplit(bar(d), l, lam, focus(l), rows, H)!;
+    const open = lensReference([], l, lam, focus(l), rows, H)!;
+    expect(rmsRel(split.star, open)).toBeLessThan(1e-9);
+    // The paraxial D²/(λf): this f/2.5 lens's dot comes within about 5% of it (exactly so for a slow lens, as above).
+    const peak = (l.D * l.D) / (lam * l.f);
+    expect(Math.abs(split.star[rows / 2] / peak - 1)).toBeLessThan(0.08);
+    expect(Math.abs(split.spike[rows / 2] / split.star[rows / 2] - (d / l.D) ** 2)).toBeLessThan(0.1 * (d / l.D) ** 2);
+    // The spike is about D/d times wider than the star.
+    const ratio = halfWidth(split.spike) / halfWidth(split.star);
+    expect(ratio).toBeGreaterThan(0.8 * (l.D / d));
+    expect(ratio).toBeLessThan(1.2 * (l.D / d));
+  });
+
+  it('with nothing in the way there is no spike', () => {
+    const split = lensSplit([], l, lam, focus(l), rows, H)!;
+    expect(Math.max(...split.spike)).toBe(0);
+    expect(rmsRel(split.total, split.star)).toBeLessThan(1e-12);
+  });
+
+  it('with the lens on, a wide preset strut stands further left, still in front of the lens', () => {
+    const L = LENS_DEFAULT;
+    const front = L.x0 - L.stopDepth;
+    const p = { ...defaultParams(0.04), tube: 20 * 0.04 * 0.7 };
+    const off = buildPreset('strut', p);
+    const on = buildPreset('strut', p, front);
+    expect(off[0].x).toBe(BARRIER_X);
+    expect(inFrontOfLens(off, L)).toBe(false);
+    expect(inFrontOfLens(on, L)).toBe(true);
+    // A thin one stays where it was.
+    expect(buildPreset('strut', defaultParams(0.04), front)[0].x).toBe(BARRIER_X);
   });
 });

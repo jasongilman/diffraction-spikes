@@ -20,6 +20,9 @@ export interface GraphData {
   measured: Float64Array | Float32Array | null;
   settled: boolean;
   reference: Float64Array | null;
+  /** With the lens: the star (the open lens's pattern) and the spike (the light the obstructions spread), or null. */
+  star?: Float64Array | null;
+  spike?: Float64Array | null;
   pins: Pin[];
   /** Height (tank units) of the readout's axis, or null. */
   axisY: number | null;
@@ -32,6 +35,8 @@ export interface GraphData {
 export type Orientation = 'vertical' | 'horizontal';
 
 const LOG_FLOOR = 1e-3;
+/** With the star and the spike drawn, the log scale reaches a decade further down: a thin strut's spike is that faint. */
+const SPLIT_LOG_FLOOR = 1e-4;
 
 /** Value at height y (tank units) of a curve sampled at row centres. */
 export function sampleAt(data: ArrayLike<number>, y: number): number {
@@ -95,16 +100,18 @@ export class WaveGraph {
     this.last = d;
     const a = this.area();
     const vertical = this.orientation === 'vertical';
-    const curves = [d.measured, d.reference, ...d.pins.map((p) => p.data)].filter((c): c is Float64Array | Float32Array => !!c);
+    const curves = [d.measured, d.reference, d.star, d.spike, ...d.pins.map((p) => p.data)].filter((c): c is Float64Array | Float32Array => !!c);
     let peak = 0;
     for (const c of curves) for (const v of c) if (v > peak) peak = v;
     const target = Math.max(peak * 1.08, 0.05);
     // Rise at once (never clip); fall gently so a settling curve doesn't make the axis jump.
     this.top = target > this.top ? target : this.top + (target - this.top) * 0.25;
     const top = this.top;
-    const lo = d.log ? Math.log10(LOG_FLOOR * top) : 0;
+    const floorShare = d.star && d.spike ? SPLIT_LOG_FLOOR : LOG_FLOOR;
+    const bottom = floorShare * top;
+    const lo = d.log ? Math.log10(bottom) : 0;
     const hi = d.log ? Math.log10(top) : top;
-    const valFrac = (v: number) => (d.log ? (Math.log10(Math.max(v, LOG_FLOOR * top)) - lo) / (hi - lo) : Math.max(v, 0) / top);
+    const valFrac = (v: number) => (d.log ? (Math.log10(Math.max(v, bottom)) - lo) / (hi - lo) : Math.max(v, 0) / top);
     const pt = (y: number, v: number): [number, number] => {
       const f = Math.min(Math.max(valFrac(v), 0), 1);
       return vertical ? [a.x0 + f * (a.x1 - a.x0), a.y0 + (0.5 - y) * (a.y1 - a.y0)] : [a.x0 + (y + 0.5) * (a.x1 - a.x0), a.y1 - f * (a.y1 - a.y0)];
@@ -121,7 +128,7 @@ export class WaveGraph {
 
     const parts: string[] = [];
     // Grid and ticks: intensity.
-    const vticks = d.log ? [1e-3, 1e-2, 1e-1, 1, 10].filter((v) => v <= top && v >= LOG_FLOOR * top * 0.999) : niceTicks(top);
+    const vticks = d.log ? [1e-4, 1e-3, 1e-2, 1e-1, 1, 10].filter((v) => v <= top && v >= bottom * 0.999) : niceTicks(top);
     for (const v of vticks) {
       const [x0, y0] = pt(-0.5, v);
       const [x1, y1] = pt(0.5, v);
@@ -155,25 +162,62 @@ export class WaveGraph {
       if (valFrac(1) <= 1) parts.push(`<line class="unity" x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}"/>`);
     }
     if (d.axisY !== null) {
-      const [x0, y0] = pt(d.axisY, d.log ? LOG_FLOOR * top : 0);
+      const [x0, y0] = pt(d.axisY, d.log ? bottom : 0);
       const [x1, y1] = pt(d.axisY, top);
-      parts.push(`<line class="axis-mark" x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}"/>`);
+      // Beside the pink spike the axis mark goes neutral, so the only pink line is the spike.
+      parts.push(`<line class="axis-mark${d.star && d.spike ? ' neutral' : ''}" x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}"/>`);
     }
     d.pins.forEach((p, k) => parts.push(`<path class="curve pin pin-${k + 1}" d="${path(p.data)}"/>`));
     if (d.reference) parts.push(`<path class="curve reference" d="${path(d.reference)}"/>`);
+    if (d.star) parts.push(`<path class="curve star" d="${path(d.star)}"/>`);
+    if (d.spike) parts.push(`<path class="curve spike" d="${path(d.spike)}"/>`);
     if (d.measured) parts.push(`<path class="curve measured${d.settled ? '' : ' settling'}" d="${path(d.measured)}"/>`);
     if (!d.measured) {
       const cx = (a.x0 + a.x1) / 2;
       const cy = (a.y0 + a.y1) / 2;
       parts.push(`<text class="waiting" x="${cx}" y="${cy}" text-anchor="middle">Waiting for the waves…</text>`);
     }
+    // Name the star and the spike on the graph, beside their curves.
+    if (d.star && d.spike) {
+      const n = d.spike.length;
+      const floor = d.log ? 3 * bottom : 0.02 * top;
+      // The spike's label where it stands furthest out from the star (above the centre), the star's at its peak.
+      let best = -1;
+      let bestR = 0;
+      for (let k = Math.floor(n / 2); k < n; k++) {
+        const sp = d.spike[k];
+        if (sp < floor) continue;
+        const r = sp / Math.max(d.star[k], 1e-12);
+        if (r > bestR) {
+          bestR = r;
+          best = k;
+        }
+      }
+      const label = (cls: string, text: string, y: number, v: number, dx: number, dy: number) => {
+        const [x, py] = pt(y, v);
+        const tx = vertical ? Math.min(Math.max(x + dx, a.x0 + 2), a.x1 - 40) : Math.min(Math.max(x + dx, a.x0 + 2), a.x1 - 70);
+        const ty = Math.min(Math.max(py + dy, a.y0 + 12), a.y1 - 4);
+        parts.push(`<text class="curve-label ${cls}" x="${tx.toFixed(1)}" y="${ty.toFixed(1)}">${text}</text>`);
+      };
+      const c = n / 2;
+      const starPeak = Math.max(d.star[Math.floor(c)], d.star[Math.ceil(c) % n]);
+      if (vertical) label('star-label', 'star', 0, starPeak, -36, 26);
+      else label('star-label', 'star', 0, starPeak, 8, 10);
+      if (best >= 0) {
+        const y = (best + 0.5) / n - 0.5;
+        if (vertical) label('spike-label', 'spike', y, d.spike[best], 6, 4);
+        else label('spike-label', 'spike', y, d.spike[best], -14, -8);
+      }
+    }
     if (d.hoverY !== null) {
-      const [x0, y0] = pt(d.hoverY, d.log ? LOG_FLOOR * top : 0);
+      const [x0, y0] = pt(d.hoverY, d.log ? bottom : 0);
       const [x1, y1] = pt(d.hoverY, top);
       parts.push(`<line class="hover" x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}"/>`);
     }
     parts.push(`<rect class="frame" x="${a.x0}" y="${a.y0}" width="${a.x1 - a.x0}" height="${a.y1 - a.y0}"/>`);
     this.svg.innerHTML = parts.join('');
+    // Decades the log scale spans (for the smoke test, which reads curves back off the graph).
+    this.svg.dataset.decades = String(Math.round(-Math.log10(floorShare)));
     this.svg.setAttribute('aria-label', this.describe(d));
   }
 
@@ -188,7 +232,18 @@ export class WaveGraph {
       }
     });
     const y = ((at + 0.5) / d.measured.length - 0.5) / d.lambda;
-    return `Graph of the light on the screen against height: brightest at ${y.toFixed(1)} λ from the centre, ${Math.round(peak * 100)}% of the unobstructed wave${d.settled ? '' : ' (still settling)'}.`;
+    let text = `Graph of the light on the screen against height: brightest at ${y.toFixed(1)} λ from the centre, ${Math.round(peak * 100)}% of the unobstructed wave${d.settled ? '' : ' (still settling)'}.`;
+    if (d.star && d.spike) {
+      let starPeak = 0;
+      for (const v of d.star) starPeak = Math.max(starPeak, v);
+      const n = d.spike.length;
+      // The spike's reach: its first dark fringe above the centre.
+      let k = Math.floor(n / 2);
+      while (k + 1 < n && d.spike[k + 1] <= d.spike[k]) k++;
+      const reach = ((k + 0.5) / n - 0.5) / d.lambda;
+      text += ` Also drawn: the star, the lens with nothing in the way, peaking at ${starPeak.toFixed(1)} times the unobstructed wave; and the spike, the light spread sideways by what stands in the lens’s opening, a low wide hump reaching about ${reach.toFixed(1)} λ either side of the centre.`;
+    }
+    return text;
   }
 }
 
