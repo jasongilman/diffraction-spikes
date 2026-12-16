@@ -627,6 +627,13 @@ try {
     r.dispatchEvent(new Event('input', { bubbles: true }));
   });
   check((await spring('rest')) === '0.50' && /0\.71/.test(await page.textContent('#spring-rest-note')), 'and back to 0.5 (sideways waves at 0.71 of the speed)');
+  check((await page.textContent('#spring-boost-value')) === '×4.0', 'the colour boost starts at ×4');
+  await page.evaluate(() => {
+    const r = document.getElementById('spring-boost');
+    r.value = '200';
+    r.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  check((await page.textContent('#spring-boost-value')) === '×30', 'the colour boost goes up to ×30');
   await page.click('[data-spring-edges=fixed]');
   await page.waitForTimeout(300);
   check(

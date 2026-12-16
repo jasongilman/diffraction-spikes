@@ -35,6 +35,8 @@ import { LatticeView } from '../lattice/latticeView';
 import { watchSize, watchVisibility } from './lifecycle';
 
 const SPEED = { min: 0.25, max: 4 };
+/** Colour boost: how much stronger than the base scale the colours are (log slider). */
+const BOOST = { min: 1, max: 30, start: 4 };
 /** At ×1 a compression ring takes this long (s) to go from the centre to the edge. */
 const CENTRE_TO_EDGE_S = 4;
 const MAX_STEPS_PER_FRAME = 12;
@@ -88,6 +90,7 @@ export class SpringsTab {
   private rest = REST_DEFAULT;
   private paused: boolean;
   private speed = 1;
+  private boost = BOOST.start;
   private hits = 0;
   private grabs = 0;
   /** The visible field's clamps (n × n), kept in step with the strokes. */
@@ -224,7 +227,7 @@ export class SpringsTab {
       msg.hidden = false;
       this.stage.hidden = true;
       for (const b of document.querySelectorAll<HTMLButtonElement>('#spring-controls button:not(.help-btn)')) b.disabled = true;
-      for (const id of ['spring-speed', 'spring-rest']) $<HTMLInputElement>(id).disabled = true;
+      for (const id of ['spring-speed', 'spring-rest', 'spring-boost']) $<HTMLInputElement>(id).disabled = true;
     }
   }
 
@@ -474,7 +477,7 @@ export class SpringsTab {
     this.syncMask();
     if (this.drawer && this.dirty.field && this.shown) {
       const { width: w, height: h } = this.canvas;
-      this.drawer.draw(N, w, h, this.colors);
+      this.drawer.draw(N, w, h, this.colors, this.boost);
       this.dirty.field = false;
     }
     // State for the smoke test and for debugging.
@@ -592,6 +595,13 @@ export class SpringsTab {
       this.speed = logVal(Number(speed.value), SPEED.min, SPEED.max);
       this.renderControls();
     });
+    const boost = $<HTMLInputElement>('spring-boost');
+    boost.addEventListener('input', () => {
+      this.boost = logVal(Number(boost.value), BOOST.min, BOOST.max);
+      this.dirty.field = true;
+      this.renderControls();
+      this.schedule();
+    });
     $('spring-play').addEventListener('click', () => this.togglePlay());
     $('spring-step').addEventListener('click', () => {
       if (!this.drawer) return;
@@ -649,6 +659,12 @@ export class SpringsTab {
     const st = `×${this.speed >= 1 ? this.speed.toFixed(1) : this.speed.toFixed(2)}`;
     $('spring-speed-value').textContent = st;
     sp.setAttribute('aria-valuetext', `speed ${st.slice(1)} times`);
+    const bo = $<HTMLInputElement>('spring-boost');
+    const bpos = String(logPos(this.boost, BOOST.min, BOOST.max));
+    if (bo.value !== bpos) bo.value = bpos;
+    const bt = `×${this.boost < 10 ? this.boost.toFixed(1) : this.boost.toFixed(0)}`;
+    $('spring-boost-value').textContent = bt;
+    bo.setAttribute('aria-valuetext', `colour boost ${bt.slice(1)} times`);
     this.renderClampCount();
     this.updateRunning();
   }

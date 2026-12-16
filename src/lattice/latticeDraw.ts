@@ -33,7 +33,11 @@ export interface NetColors {
   tilted: RGB;
 }
 
-/** Colour scales: speed (bodies per time unit), stretch (spacings) and tilt (radians) at full colour. */
+/**
+ * Colour scales: speed (bodies per time unit), stretch (spacings) and tilt (radians) at full
+ * colour with a colour boost of 1. The boost divides them; the shaders then take the square root
+ * of the fraction, so a motion a quarter of full scale still gets half the colour.
+ */
 const SPEED_SCALE = 0.25;
 const STRETCH_SCALE = 0.08;
 const TILT_SCALE = 0.2;
@@ -96,7 +100,7 @@ void main() {
   float aa = 1.0 / uPx;
   float alpha = 1.0 - smoothstep(1.0 - aa, 1.0, r);
   if (alpha <= 0.0) discard;
-  vec3 col = mix(uBody, uFast, clamp(vSpeed / uSpeedScale, 0.0, 1.0));
+  vec3 col = mix(uBody, uFast, sqrt(clamp(vSpeed / uSpeedScale, 0.0, 1.0)));
   float rim = smoothstep(1.0 - 2.5 * aa, 1.0 - 1.2 * aa, r);
   o = vec4(mix(col, uRim, rim * 0.8), alpha);
 }
@@ -152,8 +156,9 @@ in float vStretch;
 in float vTilt;
 out vec4 o;
 void main() {
-  vec3 col = mix(uSpring, uTilted, clamp(vTilt / uTiltScale, 0.0, 1.0));
+  vec3 col = mix(uSpring, uTilted, sqrt(clamp(vTilt / uTiltScale, 0.0, 1.0)));
   float s = clamp(vStretch / uStretchScale, -1.0, 1.0);
+  s = sign(s) * sqrt(abs(s));
   col = s < 0.0 ? mix(col, uSqueezed, -s) : mix(col, uStretched, s);
   o = vec4(col, 1.0);
 }
@@ -216,7 +221,7 @@ export class NetDraw {
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, side, side, gl.RGBA, gl.FLOAT, d);
   }
 
-  draw(net: SpringNet, w: number, h: number, colors: NetColors): void {
+  draw(net: SpringNet, w: number, h: number, colors: NetColors, boost = 1): void {
     const gl = this.gl;
     const n = net.n;
     this.pack(net);
@@ -241,8 +246,8 @@ export class NetDraw {
     gl.uniform3fv(this.loc(s, 'uSqueezed'), colors.squeezed);
     gl.uniform3fv(this.loc(s, 'uStretched'), colors.stretched);
     gl.uniform3fv(this.loc(s, 'uTilted'), colors.tilted);
-    gl.uniform1f(this.loc(s, 'uStretchScale'), STRETCH_SCALE);
-    gl.uniform1f(this.loc(s, 'uTiltScale'), TILT_SCALE);
+    gl.uniform1f(this.loc(s, 'uStretchScale'), STRETCH_SCALE / boost);
+    gl.uniform1f(this.loc(s, 'uTiltScale'), TILT_SCALE / boost);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, 2 * (n + 1) * n);
 
     const b = this.bodyProg;
@@ -257,7 +262,7 @@ export class NetDraw {
     gl.uniform3fv(this.loc(b, 'uFast'), colors.fast);
     gl.uniform3fv(this.loc(b, 'uRim'), colors.rim);
     gl.uniform3fv(this.loc(b, 'uObstacle'), colors.obstacle);
-    gl.uniform1f(this.loc(b, 'uSpeedScale'), SPEED_SCALE);
+    gl.uniform1f(this.loc(b, 'uSpeedScale'), SPEED_SCALE / boost);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n * n);
     gl.disable(gl.BLEND);
   }

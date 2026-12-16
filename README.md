@@ -234,7 +234,8 @@ squeezing waves outrun sideways ones. Clamped bodies make walls and slits. The s
   wave** send a squeezing or a sideways one. **Edges**: **Absorbing** (the default) or **Fixed**,
   which reflects every wave back off the edge you see. **Playback**: Pause/Play, Step, **Calm**
   (every body back on its grid point) and Speed (×0.25 to ×4; at ×1 a ring takes about 4 s from
-  the centre to the edge). On the focused field the arrow keys move a cursor, Enter uses the tool
+  the centre to the edge), and **Colour boost** (×1 to ×30, ×4 to start: turn it up to see the
+  faint, spread-out waves). On the focused field the arrow keys move a cursor, Enter uses the tool
   there (Grab: a pluck) and Space pauses or plays.
 - **Colours:** a body turns pink the faster it moves; a spring turns orange when squeezed, blue
   when stretched, and gains contrast (darker; lighter in the dark theme) when turned sideways (how

@@ -197,7 +197,8 @@ grid point.
 ### 3.6 Playback
 
 Pause/Play (Space on the field), **Step** (about 1/30 s of motion, enabled while paused), **Calm**
-(every body stops on its grid point; the clamps stay), and a Speed slider (×0.25 to ×4, log).
+(every body stops on its grid point; the clamps stay), a Speed slider (×0.25 to ×4, log), and a **Colour boost** slider (×1 to ×30, log, ×4 to
+start; §5).
 Starts paused under `prefers-reduced-motion`. A hit only changes velocities, so while paused a hit
 or a wave also moves the field on by one Step, to show it. The loop runs only while the tab is
 shown, on screen and the document is visible.
@@ -241,7 +242,10 @@ shown, on screen and the document is visible.
   changes a spring's length), then toward `--wave-crest` (orange) when squeezed shorter than the
   spacing or `--wave-trough` (blue) when stretched longer (full at 0.08 spacing). Springs to the
   bodies just outside the field are drawn too.
-- Fixed colour scales: rings fade as they spread, a fresh hit saturates.
+- The full-colour values above are for a Colour boost of ×1; the boost divides them (×4 to start,
+  up to ×30). Each colour then follows the square root of its fraction of full scale, so a
+  motion a quarter of full scale still gets half the colour: faint, spread-out rings stay
+  visible, and a fresh hit saturates. The scales do not adapt to the field on their own.
 - Both themes; colours re-read on a theme change.
 
 ## 6. Performance and devices
