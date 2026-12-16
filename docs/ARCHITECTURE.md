@@ -518,14 +518,16 @@ Primary (concave), Sensor) are positioned each frame from projected world points
 ## app/ and the page
 
 ### Tabs
-Five ARIA tabs above the content, **Telescopes** (`#panel-telescope`), **Camera**
-(`#panel-camera`), **Diffraction** (`#panel-diffraction`), **One strut** (`#panel-strut`) and
-**Roman model** (`#panel-roman`); arrows, Home and End move between them, and the other tabs set
-the URL hash `#camera` (`#cameras` also opens it), `#diffraction` (`#waves` too), `#strut`
-(`#one-strut` too) and `#roman`. The diffraction, one-strut and Roman tabs have their own views
-inside their panels: the shared `#views` section is hidden there and the PSF pipeline does nothing
-(`requestPsf` returns at once); `diffractionTab.setShown()` and `strutTab.setShown()` start and
-stop their loops, and `romanTab.setShown(true)` loads the Roman model the first time. Links with `data-goto-tab` in
+Seven ARIA tabs above the content, **Article** (`#panel-article`), **Telescopes**
+(`#panel-telescope`), **Camera** (`#panel-camera`), **Diffraction** (`#panel-diffraction`), **One
+strut** (`#panel-strut`), **Roman model** (`#panel-roman`) and **Springs** (`#panel-springs`, last);
+arrows, Home and End move between them. The article has no hash; the other tabs set the URL hash
+`#telescope` (`#telescopes` also opens it), `#camera` (`#cameras` too), `#diffraction` (`#waves`
+too), `#strut` (`#one-strut` too), `#roman` and `#springs` (`#lattice` too). The article,
+diffraction, one-strut, Roman and Springs tabs have their own views inside their panels: the shared
+`#views` section is hidden there and the PSF pipeline does nothing (`requestPsf` returns at once);
+`diffractionTab.setShown()`, `strutTab.setShown()` and `springsTab.setShown()` start and stop their
+loops, and `romanTab.setShown(true)` loads the Roman model the first time. Links with `data-goto-tab` in
 the intros switch tabs. Each panel holds its own intro and controls card; the views
 below are shared: the sensor serves both, the 3D figure (`#view-3d`) shows on the telescope tab
 and the chart figure (`#view-chart`) on the camera tab, and the footer swaps its notes. `main.ts`
@@ -752,6 +754,65 @@ accumulation per period, split exactly at period boundaries; a ring of the last 
 settle time after each change, from the distance the change has to travel to the screen), the
 optional reference, pins, readout and adaptive resolution. It writes `data-steps`, `data-grid`,
 `data-settled`, `data-shapes` and `data-ref-rms` on `#wave-stage` for the smoke test.
+
+## lattice/ (the Springs tab's mass-spring lattice)
+
+Units: body spacing 1, unit masses and springs, c = 1 body per time unit. Grid nodes (i, j), row 0
+at the bottom; the visible field is nodes [lo, lo + n) on each axis, lo = `PML` + 1; around it the
+hidden PML, and around that the frame (one ring of clamped nodes). Normalised field coordinates
+(clamp strokes, pointer) run 0..1 across the visible field, x right and y up.
+
+### `lattice/scheme.ts`
+`MAX_COURANT`, `PML` (16), `PML_SIGMA_MAX` (1.2), `PML_POWER` (3), `DISPLAY_SCALE`; `LEVELS`
+(`few` 32², dt 0.05, hit σ 1.5; `many` 128², dt 0.25, σ 3; `lots` 512², dt 0.5, σ 3; each with
+its hit and line-source amplitudes and whether it is drawn as bodies) and `LEVEL_IDS`;
+`gridSize(n)`, `pmlSigma(d)`, `pmlDepth(x, nx)`; the zero-mean kicks `hitKick` / `hitKappa`
+(2D Mexican hat, κ makes the node sum exactly zero), `lineKick` / `lineKappa` (1D, for a line
+source) and `hitReach(σ)` (4σ). The scheme: p = px + py at the nodes (body velocity), sx and sy
+the stretches of the springs to the right and above; per step u += dt·p (p from before the
+update), then the springs, then p; clamped nodes have p = 0.
+
+### `lattice/stepper.ts`
+`CpuLattice(n, {pml, sigmaMax, dt, fixed})`: the same scheme on Float64Arrays (`px`, `py`, `sx`,
+`sy`, `u`, `mask`), `step()`, `hit(gi, gj, a, σ)`, `lineSource(gi, a, σ)`, `energy()`, `calm()`,
+`setFrame(fixed)` (sets or clears the Fixed ring, then pins), `pin()` (puts clamped bodies at rest
+at u = 0, moving their springs' stretch to match), `at(i, j)` (index of a visible node). For tests
+only.
+
+### `lattice/latticeGpu.ts`
+`unsupportedReason(gl)` and `LatticeGpu(gl, n, dt)`: RGBA32F ping-pong state (px, py, sx, sy),
+R32F ping-pong u, an R8 mask (255 = clamped). `step()` (u, spring and body passes), `hit`,
+`lineSource` (a kick pass), `calm()`, `setMask(nx × nx bytes)` (then two pin passes, as
+`CpuLattice.pin`), `resize(n, dt)` (leaves an empty mask), and the draws:
+`drawField(w, h, colors, scale)` (bilinear u, clamps filled) and `drawBodies(...)` (instanced
+spring bars coloured by stretch, then instanced discs coloured by u, square pins for clamps). The
+GL helpers are copied from `waves/gpuSim.ts`.
+
+### `lattice/clamps.ts`
+`PresetId` (`empty`, `slit`, `double`), `presetMask(id, n)` (a wall at `WALL_X` = 0.3 with gaps
+from `slitSizes(n)`), `Stroke` ({clamp, brush, normalised points}), `line` (8-connected
+Bresenham), `stamp` (square brush), `drawStroke`, `clampMask(preset, strokes, n)`,
+`countClamped`, `colOf`, `SOURCE_X` (where a preset's straight wave starts), `Tool`, `BRUSHES`,
+and `gridMask(vis, n, fixed)`: the whole grid's mask (255 = clamped): the frame (the outermost
+ring, and also, with Edges: Fixed, the ring just outside the visible field), the visible clamps,
+and a clamp touching the edge extended through the PML to the frame.
+
+### `lattice/latticeView.ts`
+`LatticeView(callbacks)`: the focusable layer over the canvas. Pointer: a click hits (`onHit(i,
+j)`), a drag with Clamp or Unclamp is a stroke (`onStrokeStart/Move/End` in normalised
+coordinates). Keyboard: arrows move a cursor (Shift: n/8), Enter uses the tool there, Space
+`onTogglePlay`. `refresh()` keeps the cursor in place across grid sizes.
+
+### `app/springsTab.ts`
+`SpringsTab({reducedMotion})` with `setShown(bool)` and `readTheme()`. Owns the level, tool,
+brush, preset, strokes, edges, playback and the `LatticeGpu`, which it creates on the first
+`setShown(true)` and rebuilds after a WebGL context loss and restore. Uploads the grid's mask
+(`gridMask`) before any kick or step. Editing the clamps calms the
+field; a preset clears the strokes, calms and sends a straight wave; a level change rebuilds the
+grid and sends a wave (a preset's) or hits the centre (Empty). Steps per second:
+speed · n/2 / 4 s / dt, at most 24 a frame; Lots drops to Many below 45 fps unless chosen by
+hand. Writes `data-steps`, `data-grid`, `data-level`, `data-clamped`, `data-hits` and
+`data-edges` on `#spring-stage` for the smoke test.
 
 ## Build
 `npm run build` → `dist/` (static site; three.js and the PSF worker bundled, the worker

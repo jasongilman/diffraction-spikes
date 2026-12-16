@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>How the iPhone 18 Pro camera is similar to the Roman Space Telescope</title>
-  <meta name="claude:search" content="An interactive explainer of diffraction spikes in six tabs. Article: a blog post on why the Roman Space Telescope's stars and an iPhone 18 Pro photo of the sun both have 12 spikes, with the simulations in line. Telescopes: drag struts around a mirror and watch a star's spikes build up photon by photon. Camera: close a phone or lens iris and see its star change. Diffraction: a ripple tank where waves pass slits, edges and circles, with a screen graph of the light. One strut: a 3D walkthrough of how a single strut spreads starlight into a fan that becomes a spike. Roman model: NASA's 3D model of the Roman Space Telescope, with parts to hide and its struts compared with the Telescopes tab." />
+  <meta name="claude:search" content="An interactive explainer of diffraction spikes in seven tabs. Article: a blog post on why the Roman Space Telescope's stars and an iPhone 18 Pro photo of the sun both have 12 spikes, with the simulations in line. Telescopes: drag struts around a mirror and watch a star's spikes build up photon by photon. Camera: close a phone or lens iris and see its star change. Diffraction: a ripple tank where waves pass slits, edges and circles, with a screen graph of the light. One strut: a 3D walkthrough of how a single strut spreads starlight into a fan that becomes a spike. Roman model: NASA's 3D model of the Roman Space Telescope, with parts to hide and its struts compared with the Telescopes tab. Springs: a field of bodies joined by springs; hit one and watch a ripple spread, clamp bodies into walls and slits, and switch the edges between absorbing and fixed." />
   <meta name="description" content="An interactive explainer of how a telescope's spider vanes and mirror shape, and a camera's iris, produce diffraction spikes, with a ripple tank showing how waves diffract around obstructions." />
   <link rel="stylesheet" href="/src/app/styles.css" />
   <script>
@@ -36,6 +36,7 @@
       <button type="button" class="tab" role="tab" id="tab-diffraction" aria-controls="panel-diffraction" aria-selected="false" tabindex="-1">Diffraction</button>
       <button type="button" class="tab" role="tab" id="tab-strut" aria-controls="panel-strut" aria-selected="false" tabindex="-1">One strut</button>
       <button type="button" class="tab" role="tab" id="tab-roman" aria-controls="panel-roman" aria-selected="false" tabindex="-1">Roman model</button>
+      <button type="button" class="tab" role="tab" id="tab-springs" aria-controls="panel-springs" aria-selected="false" tabindex="-1">Springs</button>
     </div>
 
     <div class="tab-panel" id="panel-article" role="tabpanel" aria-labelledby="tab-article">
@@ -588,7 +589,8 @@
       <h1>How does an edge bend a wave?</h1>
       <p>
         Light is a wave, and a wave doesn’t stop cleanly at the edge of whatever blocks it. Every
-        point on a wavefront acts as a new source of little waves (Huygens’ principle). Out in the
+        point on a wavefront acts as a new source of little waves (Huygens’ principle; the
+        <a href="#springs" data-goto-tab="springs">Springs</a> tab shows why). Out in the
         open, the little waves add up to the same straight wavefront again. Next to an edge, the
         ones that would have come from the blocked part are missing, so the wave spreads into the
         shadow and fringes of light and dark appear beside it. This is <em>diffraction</em>. The
@@ -955,6 +957,151 @@
     </section>
     </div>
 
+    <div class="tab-panel" id="panel-springs" role="tabpanel" aria-labelledby="tab-springs" hidden>
+    <section class="intro">
+      <h1>How does a wave move through a medium?</h1>
+      <p>
+        Below is a field of bodies, each joined to its four neighbours by springs. A body only feels
+        its neighbours: when they sit higher than it, the springs pull it up, and the further it is
+        from their average height the harder they pull. That one rule is the wave equation. Hit a
+        body and it pulls its neighbours along, they pull theirs, and a ring spreads out across the
+        field at a steady speed, though nothing in the rule mentions rings.
+      </p>
+      <p>
+        Clamp bodies in place to build walls and slits: a clamped body can’t move, so the waves
+        bounce off it. The <a href="#diffraction" data-goto-tab="diffraction">Diffraction</a> tab
+        takes it as given that every point on a wave acts as a new source (Huygens’ principle).
+        Here you can watch why: each body passes the motion on to its neighbours, so the bodies in
+        a gap start a new ring of their own.
+      </p>
+    </section>
+
+    <section class="card wave-controls spring-controls" id="spring-controls" aria-labelledby="spring-controls-title">
+      <h2 id="spring-controls-title" class="vh">Bodies, clamps, edges and playback</h2>
+      <div class="control-group">
+        <div class="group-head">
+          <h3 id="spring-levels-title">Bodies</h3>
+          <button type="button" class="help-btn" aria-expanded="false" aria-controls="spring-level-help" aria-label="About the number of bodies">?</button>
+        </div>
+        <div class="help" id="spring-level-help" hidden>
+          <p>
+            <strong>Few</strong> draws every body as a disc and every spring as a bar: the disc’s
+            colour is how far it is pushed up (orange) or down (blue), and a spring darkens as it
+            stretches. <strong>Many</strong> and <strong>Lots</strong> have too many bodies to draw
+            one by one, so they show the same colours as an image.
+          </p>
+          <p>
+            Waves much shorter than about 10 bodies don’t move like waves in a smooth medium: they
+            travel slower, and the rings turn squarish. That is the lattice showing through. A
+            ring on Few is only a few bodies across, so it trails ripples; on Lots it is smooth.
+          </p>
+          <p id="spring-level-note"></p>
+        </div>
+        <div class="btn-group" id="spring-levels" role="group" aria-labelledby="spring-levels-title"></div>
+      </div>
+      <div class="control-group">
+        <div class="group-head">
+          <h3 id="spring-tools-title">Tool</h3>
+          <button type="button" class="help-btn" aria-expanded="false" aria-controls="spring-tool-help" aria-label="About the tools">?</button>
+        </div>
+        <div class="help" id="spring-tool-help" hidden>
+          <p>
+            <strong>Hit</strong>: click a body to give it and the bodies around it a sharp push
+            (up in the middle, down around it, adding up to nothing, so the field is left flat once
+            the ring has gone). <strong>Clamp</strong> and <strong>Unclamp</strong>: drag to pin
+            bodies in place or free them, with a brush 1, 3 or 7 bodies wide. A line of clamped
+            bodies is a wall that reflects every wave, turned upside down.
+          </p>
+          <p>
+            Changing the clamps stops every body first, so the field is calm again. With the field
+            focused, the arrow keys move a cursor (Shift: further), Enter uses the tool there, and
+            Space pauses or plays.
+          </p>
+        </div>
+        <div class="btn-group" role="group" aria-labelledby="spring-tools-title">
+          <button type="button" class="btn" data-spring-tool="hit" aria-pressed="true">Hit</button>
+          <button type="button" class="btn" data-spring-tool="clamp" aria-pressed="false">Clamp</button>
+          <button type="button" class="btn" data-spring-tool="unclamp" aria-pressed="false">Unclamp</button>
+        </div>
+        <div class="f-control spring-brush-row">
+          <span class="label" id="spring-brush-title">Brush</span>
+          <div class="btn-group" id="spring-brushes" role="group" aria-labelledby="spring-brush-title"></div>
+          <button type="button" class="btn" id="spring-unclamp-all">Unclamp all</button>
+        </div>
+        <p class="wave-selected" id="spring-clamp-count" aria-live="polite"></p>
+      </div>
+      <div class="control-group">
+        <div class="group-head">
+          <h3 id="spring-presets-title">Preset</h3>
+          <button type="button" class="help-btn" aria-expanded="false" aria-controls="spring-preset-help" aria-label="About the presets">?</button>
+        </div>
+        <div class="help" id="spring-preset-help" hidden>
+          <p id="spring-preset-note"></p>
+          <p>
+            <strong>Send a wave</strong> gives a whole column of bodies near the left edge a push,
+            which sends a straight wave each way: the one going left leaves through the edge.
+          </p>
+        </div>
+        <div class="btn-group" id="spring-presets" role="group" aria-labelledby="spring-presets-title"></div>
+        <p class="wave-edited" id="spring-edited" hidden></p>
+        <div class="btn-group spring-pulse-row">
+          <button type="button" class="btn" id="spring-pulse">Send a wave</button>
+        </div>
+      </div>
+      <div class="control-group">
+        <div class="group-head">
+          <h3 id="spring-edges-title">Edges</h3>
+          <button type="button" class="help-btn" aria-expanded="false" aria-controls="spring-edges-help" aria-label="About the edges">?</button>
+        </div>
+        <div class="help" id="spring-edges-help" hidden>
+          <p>
+            The outer edge is held still, and a still edge reflects every wave that reaches it, just
+            as a clamped wall does. <strong>Absorbing</strong> hides a border of bodies outside the
+            field whose motion is damped more and more toward the edge (a “perfectly matched
+            layer”), so the waves die away in it before they reach the edge and almost nothing
+            (well under 0.1% of a ring’s height) comes back. <strong>Fixed</strong> holds the bodies just
+            outside the field still instead, so the waves come back from the edge you see.
+          </p>
+        </div>
+        <div class="btn-group" role="group" aria-labelledby="spring-edges-title">
+          <button type="button" class="btn" data-spring-edges="absorbing" aria-pressed="true">Absorbing</button>
+          <button type="button" class="btn" data-spring-edges="fixed" aria-pressed="false">Fixed</button>
+        </div>
+      </div>
+      <div class="control-group">
+        <div class="group-head">
+          <h3>Playback</h3>
+        </div>
+        <div class="btn-group">
+          <button type="button" class="btn btn-primary" id="spring-play">Pause</button>
+          <button type="button" class="btn" id="spring-step">Step</button>
+          <button type="button" class="btn" id="spring-reset">Calm</button>
+        </div>
+        <div class="f-control">
+          <label for="spring-speed">Speed</label>
+          <input type="range" id="spring-speed" min="0" max="200" step="1" />
+          <output id="spring-speed-value" for="spring-speed"></output>
+        </div>
+      </div>
+    </section>
+
+    <section class="spring-views" id="spring-views" aria-label="Field of bodies and springs">
+      <div class="spring-stage" id="spring-stage">
+        <div class="spring-field-box" id="spring-field-box">
+          <canvas id="spring-canvas" class="wave-canvas"></canvas>
+          <span id="spring-status" class="spring-status overlay-text"></span>
+          <span id="spring-hint" class="spring-hint overlay-text" aria-hidden="true"></span>
+        </div>
+      </div>
+      <p class="wave-unsupported" id="spring-unsupported" role="alert" hidden></p>
+      <div class="wave-legend spring-legend">
+        <span><i class="chip crest"></i>Pushed up</span>
+        <span><i class="chip trough"></i>Pushed down</span>
+        <span><i class="chip clamped"></i>Clamped</span>
+      </div>
+    </section>
+    </div>
+
     <section class="views" id="views" aria-label="Visualizations">
       <figure class="view view-sensor">
         <div class="sensor-box">
@@ -1047,6 +1194,13 @@
       the shadow the struts cast on the incoming light. JPL’s drawing is A.J. Riggs’s Phase C
       entrance-pupil ray-trace (2020), as on the Telescopes tab. Use of the model does not imply
       NASA’s endorsement.
+    </p>
+    <p id="footer-springs" hidden>
+      Each body moves only up and down (out of the screen), and its springs pull it toward the
+      average height of its four neighbours: the wave equation on a square lattice, stepped on the
+      GPU (a leapfrog scheme, as on the Diffraction tab). The field is 32, 128 or 512 bodies across,
+      inside a hidden absorbing border 16 bodies deep and an immovable frame. Colours show each
+      body’s height on a fixed scale, so rings fade as they spread.
     </p>
     <p id="footer-telescope">
       The aperture is drawn as seen from the star: x right, y up, angles counter-clockwise from the

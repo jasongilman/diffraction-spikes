@@ -25,6 +25,11 @@
 // Then the Roman model tab: the URL hash, NASA's model loading, hiding parts, Optics only and Show
 // all, the view from the star and the overlay of the preset's struts, the comparison table, the
 // button that opens the Roman preset on the Telescopes tab, and loading #roman.
+// Then the Springs tab (last): ArrowRight from the Roman tab, the URL hash, its own panel, Many
+// (keeps software WebGL fast), the bodies moving, Pause and Step, a hit while paused showing, the
+// steps freezing on another tab and resuming on return, a click hitting (and changing the picture),
+// Enter and Space on the field, a clamp stroke changing data-clamped, Unclamp all, the slit presets,
+// Edges: Fixed, Few, the help buttons, and loading #springs and #lattice.
 // Then the Article tab (the default, with no hash): the Diffraction and One strut tabs' sections in
 // line and back in their tabs when those open, the simpler One strut controls there (Rotate and Strut
 // width from step 3), the strut-by-strut figure (Roman and Hubble, opening on one strut, Add strut:
@@ -491,6 +496,111 @@ try {
   check((await page5.isVisible('#panel-roman')) && (await page5.isVisible('#roman-scene-box')), 'loading #roman opens the Roman tab');
   await page5.close();
 
+  // ---------------------------------------------------------------- Springs tab
+  await page.focus('#tab-roman');
+  await page.keyboard.press('ArrowRight');
+  check((await page.locator('#tab-springs').getAttribute('aria-selected')) === 'true' && (await page.isVisible('#panel-springs')), 'ArrowRight from the Roman tab opens the Springs tab');
+  check(/#springs$/.test(page.url()) && !(await page.isVisible('#views')) && (await page.isVisible('#spring-canvas')), 'the Springs tab sets the URL hash and shows its own view');
+  const spring = (k) => page.evaluate((key) => document.getElementById('spring-stage').dataset[key], k);
+  await page.click('[data-spring-level=many]');
+  await page.waitForTimeout(300);
+  check((await spring('grid')) === '128x128' && (await page.getAttribute('[data-spring-level=many]', 'aria-pressed')) === 'true', 'Many gives a 128 × 128 field');
+  const springBox = page.locator('#spring-field-box');
+  const centreField = () => page.evaluate(() => document.getElementById('spring-field-box').scrollIntoView({ block: 'center' }));
+  await centreField();
+  const q0 = Number(await spring('steps'));
+  await page.waitForTimeout(1000);
+  check(Number(await spring('steps')) > q0, 'the bodies are moving (steps advance)');
+  await page.click('#spring-play');
+  const q1 = Number(await spring('steps'));
+  await page.waitForTimeout(500);
+  check(Number(await spring('steps')) === q1 && (await page.textContent('#spring-play')) === 'Play', 'Pause stops the bodies');
+  await page.click('#spring-step');
+  await page.waitForTimeout(100);
+  check(Number(await spring('steps')) > q1, 'Step advances them while paused');
+  await page.click('#spring-reset');
+  await page.waitForTimeout(200);
+  const pausedCalm = await springBox.screenshot();
+  const pb = await springBox.boundingBox();
+  await page.mouse.click(pb.x + pb.width * 0.3, pb.y + pb.height * 0.6);
+  await page.waitForTimeout(200);
+  check(!pausedCalm.equals(await springBox.screenshot()), 'a hit while paused shows (it moves on one Step)');
+  await page.click('#spring-play');
+  await page.click('#tab-roman');
+  await page.waitForTimeout(200);
+  const qh = Number(await spring('steps'));
+  await page.waitForTimeout(500);
+  check(Number(await spring('steps')) === qh, 'leaving the tab freezes the bodies');
+  await page.click('#tab-springs');
+  await centreField();
+  await page.waitForTimeout(600);
+  check(Number(await spring('steps')) > qh, 'coming back to the tab moves them again');
+  await page.click('#spring-reset');
+  await page.waitForTimeout(300);
+  await centreField();
+  const calmShot = await springBox.screenshot();
+  const h0 = Number(await spring('hits'));
+  const fb = await springBox.boundingBox();
+  await page.mouse.click(fb.x + fb.width * 0.5, fb.y + fb.height * 0.5);
+  await page.waitForTimeout(800);
+  check(Number(await spring('hits')) === h0 + 1, 'a click hits a body');
+  check(!calmShot.equals(await springBox.screenshot()), 'the hit sends out a ripple (the picture changes)');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(300);
+  check(Number(await spring('hits')) === h0 + 2, 'Enter on the field hits the body under the cursor');
+  await page.keyboard.press('Space');
+  check((await page.textContent('#spring-play')) === 'Play', 'Space on the field pauses');
+  await page.keyboard.press('Space');
+  check((await page.textContent('#spring-play')) === 'Pause', 'Space again plays');
+  check((await spring('clamped')) === '0', 'the Empty preset has no clamps');
+  await page.click('[data-spring-tool=clamp]');
+  await page.click('[data-spring-brush="3"]');
+  await centreField();
+  const sbox = await springBox.boundingBox();
+  await page.mouse.move(sbox.x + sbox.width * 0.6, sbox.y + sbox.height * 0.2);
+  await page.mouse.down();
+  await page.mouse.move(sbox.x + sbox.width * 0.7, sbox.y + sbox.height * 0.8, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  const clamped = Number(await spring('clamped'));
+  check(clamped > 100, `a clamp stroke clamps bodies (data-clamped ${clamped})`);
+  await page.click('#spring-unclamp-all');
+  await page.waitForTimeout(300);
+  check((await spring('clamped')) === '0', 'Unclamp all frees them');
+  await page.click('[data-spring-tool=hit]');
+  await page.click('[data-spring-preset=slit]');
+  await page.waitForTimeout(300);
+  check((await spring('clamped')) === '119' && (await page.getAttribute('[data-spring-preset=slit]', 'aria-pressed')) === 'true', 'Single slit: a wall of 128 bodies with a 9-body gap');
+  await page.click('[data-spring-preset=double]');
+  await page.waitForTimeout(300);
+  check((await spring('clamped')) === '114', 'Double slit: two 7-body gaps');
+  await page.click('[data-spring-edges=fixed]');
+  await page.waitForTimeout(300);
+  check((await spring('edges')) === 'fixed' && (await page.getAttribute('[data-spring-edges=fixed]', 'aria-pressed')) === 'true', 'Edges: Fixed');
+  await page.click('[data-spring-edges=absorbing]');
+  await page.click('[data-spring-level=few]');
+  await page.waitForTimeout(500);
+  check((await spring('grid')) === '32x32' && (await spring('clamped')) === String(32 - 10), 'Few keeps the preset on a 32 × 32 field');
+  const springHelp = page.locator('#panel-springs .help-btn');
+  for (let i = 0; i < (await springHelp.count()); i++) {
+    const b = springHelp.nth(i);
+    await b.click();
+    const id = await b.getAttribute('aria-controls');
+    check((await page.isVisible(`#${id}`)) && (await page.textContent(`#${id}`)).trim().length > 40, `help ${id} opens with text`);
+    await b.click();
+  }
+  await page.screenshot({ path: join(outDir, 'springs.png'), fullPage: true });
+  for (const hash of ['#springs', '#lattice']) {
+    const p6 = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    p6.on('pageerror', (e) => errors.push(e.message));
+    p6.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text());
+    });
+    await p6.goto(`http://localhost:4179/${hash}`);
+    check((await p6.isVisible('#panel-springs')) && (await p6.isVisible('#spring-canvas')), `loading ${hash} opens the Springs tab`);
+    await p6.close();
+  }
+
   // ---------------------------------------------------------------- Article tab
   const art = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   art.on('pageerror', (e) => errors.push(e.message));
@@ -641,7 +751,7 @@ try {
   await new Promise((r) => server.httpServer.close(r));
 }
 
-console.log(`screenshots: ${['page', 'camera', 'lens', 'diffraction', 'strut', 'roman', 'article'].map((n) => join(outDir, `${n}.png`)).join(', ')}`);
+console.log(`screenshots: ${['page', 'camera', 'lens', 'diffraction', 'strut', 'roman', 'springs', 'article'].map((n) => join(outDir, `${n}.png`)).join(', ')}`);
 if (failures.length) {
   console.error(`${failures.length} check(s) failed`);
   process.exit(1);

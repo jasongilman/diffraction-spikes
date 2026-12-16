@@ -1,13 +1,15 @@
 # Diffraction spikes
 
-A single web page that explains **how diffraction spikes form**, in five tabs: **Telescopes**
+A single web page that explains **how diffraction spikes form**, in seven tabs: **Article** (a
+blog post with the simulations in line), **Telescopes**
 (reflecting telescopes' struts and mirror edges), **Camera** (a camera's iris: the six-blade
 iris of the iPhone 18 Pro's main camera, or a lens iris of 3 to 12 straight or curved blades; see
 [Camera](#camera)), **Diffraction** (a ripple tank of waves meeting obstructions; see
 [Diffraction](#diffraction)), **One strut** (a 3D walkthrough of a single strut; see
-[One strut](#one-strut)) and **Roman model** (NASA's 3D model of the Roman Space Telescope; see
-[Roman model](#roman-model)). The tab is kept in the URL (`#camera`, `#diffraction`, `#strut`,
-`#roman`).
+[One strut](#one-strut)), **Roman model** (NASA's 3D model of the Roman Space Telescope; see
+[Roman model](#roman-model)) and **Springs** (a field of bodies joined by springs, where a hit
+spreads as a ring; see [Springs](#springs)). The tab is kept in the URL (`#telescope`, `#camera`,
+`#diffraction`, `#strut`, `#roman`, `#springs`; no hash opens the article).
 
 **Live page:** https://jasongilman.github.io/diffraction-spikes/
 
@@ -210,6 +212,44 @@ triangles that share corners, goes by where it sits) and Draco-compressed, and
 `src/data/romanModel.ts`, the struts measured from the model's tubes in the entrance pupil. Run it
 with `node scripts/roman-model.mjs` (add `--report` to list the pieces in each part) after
 changing either.
+
+### Springs
+
+The last tab is the mechanism behind the Diffraction tab: a square field of bodies, each joined to
+its four neighbours by springs, so each one accelerates toward the average height of its
+neighbours. That rule is the wave equation, and a hit spreads out as a ring though no body knows
+about rings. Clamped bodies make walls and slits. The spec is in
+[docs/SPRINGS_TAB_SPEC.md](docs/SPRINGS_TAB_SPEC.md) (the plan it was built from:
+[docs/SPRINGS_TAB_PLAN.md](docs/SPRINGS_TAB_PLAN.md)). `#lattice` also opens it.
+
+- **Controls:** **Bodies**: **Few** (32 × 32, drawn as discs joined by spring bars), **Many**
+  (128 × 128) and **Lots** (512 × 512, the default; both drawn as an image). **Tool**: **Hit**
+  (click a body: a zero-mean "Mexican hat" kick, so the field is left flat behind the ring),
+  **Clamp** and **Unclamp** (drag, with a brush 1, 3 or 7 bodies wide), and **Unclamp all**.
+  Changing the clamps calms the field (every body stops; the clamps stay). **Preset**: **Empty**,
+  **Single slit** and **Double slit** (a wall of clamped bodies with one or two gaps); a preset
+  sends a straight wave in from the left, and **Send a wave** sends another. **Edges**:
+  **Absorbing** (the default) or **Fixed**, which reflects every wave back off the edge you see.
+  **Playback**: Pause/Play, Step (while paused, a hit also moves on one Step so it shows),
+  **Calm** (stop every body) and Speed (×0.25 to ×4; at ×1 a ring takes about 4 s from the centre
+  to the edge). On the focused field the arrow keys move a cursor (Shift: an eighth of the field),
+  Enter uses the tool there and Space pauses or plays.
+- **Colours:** each body's height on a fixed scale: orange up, blue down, clamped bodies solid.
+  On Few the springs darken as they stretch.
+
+**The model** (`src/lattice/`): unit masses, unit springs, c = 1 body per time unit. It is the same
+staggered leapfrog as the Diffraction tank (body velocities at the nodes, spring stretches between
+them), plus the displacement, integrated with the velocity from before each step's update (with the
+updated one, each hit would leave a permanent dent). It runs on the GPU in WebGL2 float textures
+(three passes a step), drawn from the same context with no readback; a CPU copy
+(`src/lattice/stepper.ts`) runs the tests. The outer edge is an immovable frame, but behind a hidden
+16-body split-field PML (σ up to 1.2, cubic profile), which sends back under 1e-9 of a ring's
+energy; a clamp that touches the edge runs on through the PML to the frame, so a wall drawn to the
+edge seals it. A clamped body is a hard reflector (R = −1) and lets nothing through; a body clamped
+while it moves (Edges switched to Fixed mid-ring) is put at rest at height 0. Time steps:
+0.05 on Few, 0.25 on Many, 0.5 on Lots (stable below 0.707), so each level takes about one step or
+more per frame. Lots drops to Many if the animation runs below 45 frames per second (unless you
+chose Lots yourself).
 
 ### Exposure and display
 

@@ -34,6 +34,10 @@
   --pin-1: #2a9d8f;
   --pin-2: #8a5cc2;
   --pin-3: #9a8a1e;
+  /* Springs tab: a body's rim, and a spring at rest and fully stretched. */
+  --spring-rim: #7d8696;
+  --spring-rest: #c3c9d3;
+  --spring-taut: #1b1f27;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -70,6 +74,9 @@
     --pin-1: #3fb8a8;
     --pin-2: #a77fdc;
     --pin-3: #c9b53a;
+    --spring-rim: #6b7586;
+    --spring-rest: #2f3540;
+    --spring-taut: #e6e9ef;
     color-scheme: dark;
   }
 }
@@ -106,6 +113,9 @@
   --pin-1: #3fb8a8;
   --pin-2: #a77fdc;
   --pin-3: #c9b53a;
+  --spring-rim: #6b7586;
+  --spring-rest: #2f3540;
+  --spring-taut: #e6e9ef;
   color-scheme: dark;
 }
 
@@ -515,6 +525,32 @@ body {
 .wave-note { margin: 0; color: var(--muted); min-height: 1.4em; }
 .wave-unsupported { padding: 24px; border: 1px dashed var(--border); border-radius: 8px; color: var(--muted); }
 
+
+/* ---- springs tab (shares .wave-controls, .wave-legend and .wave-canvas with the diffraction tab) */
+.spring-brush-row { margin-top: 10px; }
+.spring-brush-row .label { font-size: 0.9em; }
+.spring-brush-row .btn { min-width: 2.4em; }
+.spring-pulse-row { margin-top: 10px; }
+.spring-views { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.spring-stage { width: min(100%, 78vh, 760px); }
+.spring-field-box {
+  position: relative; width: 100%; aspect-ratio: 1;
+  border-radius: 8px; overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--wave-zero);
+}
+.spring-field-box.fixed-edges { border: 3px solid var(--wave-obstacle); }
+.spring-overlay { position: absolute; inset: 0; touch-action: none; user-select: none; cursor: pointer; outline: none; }
+.spring-field-box[data-tool="clamp"] .spring-overlay, .spring-field-box[data-tool="unclamp"] .spring-overlay { cursor: crosshair; }
+.spring-overlay:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.spring-cursor { position: absolute; box-sizing: border-box; min-width: 8px; min-height: 8px; border: 2px solid var(--focus); border-radius: 3px; pointer-events: none; }
+.spring-status { position: absolute; left: 8px; top: 6px; }
+.spring-hint { position: absolute; left: 8px; bottom: 6px; }
+.spring-field-box .overlay-text { color: var(--fg); text-shadow: 0 0 3px var(--wave-zero), 0 0 6px var(--wave-zero); }
+.spring-legend .chip { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 1px solid var(--spring-rim); }
+.spring-legend .chip.crest { background: var(--wave-crest); }
+.spring-legend .chip.trough { background: var(--wave-trough); }
+.spring-legend .chip.clamped { background: var(--wave-obstacle); border-radius: 2px; }
 
 /* ---- one strut tab */
 .swatch-text { font-weight: 600; padding: 0 4px; border-radius: 4px; }
