@@ -1,45 +1,64 @@
 /**
- * The Springs tab's lattice: unit masses on a square grid, each holding one
- * transverse displacement u and joined to its 4 neighbours by tensioned
- * springs, so each body accelerates toward the average of its neighbours:
+ * The Springs tab's net: unit masses on a square grid (spacing a = 1), each
+ * free to move in the plane of the grid, joined to its 4 neighbours by real
+ * springs (stiffness k = 1, rest length L0 < 1). The outermost ring of bodies
+ * is an immovable frame, so every spring starts stretched to length 1: the
+ * net is pre-tensioned, and at rest every body sits on its grid point with
+ * the pulls on it in balance.
  *
- *   ü = (u_left + u_right + u_up + u_down − 4u)      (k/m = 1, spacing 1)
+ * The force of a spring from body i to body j, d = x_j − x_i, is the exact
+ * nonlinear one, k·(|d| − L0)·d/|d|. Two cases to know:
  *
- * In the continuum this is the wave equation with c = 1 node per time unit.
- * Shared by the GPU simulation (latticeGpu.ts) and the CPU twin (stepper.ts),
- * so the two stay identical.
+ *   - L0 = 0 (zero-length springs): the force is k·d, linear, so
+ *       ẍ_i = k·Σ(x_j − x_i) = 4k·(average of the neighbours − x_i),
+ *     each body accelerates toward the average position of its neighbours,
+ *     and x and y both obey the wave equation with one speed, c = a·√(k/m).
+ *   - L0 > 0: for small motions, a spring resists stretching along its length
+ *     with stiffness k, and sideways motion of one end with the tension over
+ *     the length, k·(1 − L0/a). So compression (P) waves travel at
+ *     c_P = a·√(k/m) = 1 and shear (S) waves at c_S = c_P·√(1 − L0/a):
+ *     two kinds of wave, two speeds. The pre-tension is what gives the net
+ *     its shear stiffness: no diagonal springs are needed.
  *
- * Stepped as a first-order system, leapfrogged in time (the Yee scheme of
- * waves/scheme.ts, which is exactly this lattice):
- *   p  = body velocity u̇, at the nodes, split p = px + py for the PML;
- *   sx = u(i+1, j) − u(i, j), the stretch of the spring to the right;
- *   sy = u(i, j+1) − u(i, j), the stretch of the spring above;
- *   ṡ = (difference of p across the spring), ṗ = (net pull of the springs).
- * The displacement is integrated alongside, u += dt · p, using p from
- * BEFORE the step's p update: that keeps s = (difference of u) exact. (With
- * the updated p every hit leaves a permanent dent of −dt times the kick.)
- *
- * Grid layout: nodes i = 0..nx−1, j = 0..ny−1, row 0 at the bottom. The
- * visible field is nodes [lo, lo + n) on each axis, lo = PML + 1. Around it
- * is a hidden absorbing layer (a split-field PML) PML nodes deep, and around
- * that the immovable frame: one ring of clamped nodes (u = 0). With the
- * Edges set to Fixed, the frame moves in to the ring just outside the
- * visible field, so the waves reflect off the edge you see.
- *
- * A clamped node has p = 0 always: a hard reflector (R = −1), and the nodes
- * behind a 1-node wall (8-connected) feel nothing through it.
+ * Shared by the page and the tests: both run the same CPU net (net.ts).
  */
 
 /**
- * The scheme is stable up to a Courant number (dt here) of 1/√2 in 2D; the
- * levels stay at or below this, for margin (checked by the tests).
+ * Leapfrog (velocity Verlet) is stable for dt < 2/ω_max. The stiffest mode
+ * of the linear net (L0 = 0, neighbours moving opposite ways) has
+ * ω² = 8k/m, so dt < 1/√2. With L0 > 0 the sideways stiffness is lower and
+ * every spring's stiffness along its length stays k, so the limit is no
+ * lower. MAX_DT keeps a factor of 2 for large, nonlinear motions; the tests
+ * check that it holds.
  */
-export const MAX_COURANT = 0.5;
-/** Depth of the absorbing layer, in nodes. */
-export const PML = 16;
-/** Peak PML damping (per unit time) and the power of its profile. */
-export const PML_SIGMA_MAX = 1.2;
-export const PML_POWER = 3;
+export const STABLE_DT = Math.SQRT1_2;
+export const MAX_DT = 0.35;
+
+/** Depth of the hidden absorbing layer (a PML, see net.ts) around the visible field, in bodies. */
+export const BORDER = 24;
+/** Peak PML damping (per unit time) at the frame, and the power of its profile. */
+export const DAMP_MAX = 0.8;
+export const DAMP_POWER = 2;
+/**
+ * The PML's frequency shift α (per unit time): its memory terms would also
+ * decay at α. Off. A nonzero α makes the layer stop behaving like open space
+ * at low frequencies: at 0.01 it sent back 5–16% of a released grab and
+ * 2–6% of a straight pulse along the field's top and bottom rows. With α = 0,
+ * a long-held grab's leftover dent settles slowly (about as 1/t), exactly as
+ * it does in an open net.
+ */
+export const PML_ALPHA = 0;
+
+/** Spring rest length (L0/a): the default, and the range of the Tension control. */
+export const REST_DEFAULT = 0.5;
+export const REST_MAX = 0.9;
+
+/** The farthest a grabbed body can be pulled from its grid point, in spacings. */
+export const GRAB_MAX = 3;
+/** A grabbed body follows the pointer with this time constant (time units), so a jump of the pointer is not a shock. */
+export const GRAB_TAU = 0.4;
+/** The fastest a released body keeps moving (bodies per time unit). */
+export const GRAB_RELEASE_MAX = 0.6;
 
 export type LevelId = 'few' | 'many' | 'lots';
 
@@ -48,111 +67,51 @@ export interface Level {
   label: string;
   /** Visible bodies per side. */
   n: number;
-  /** Time step (a Courant number, since c = spacing = 1). */
+  /** Time step. Small enough to take one or more steps a frame at ×1, and at most MAX_DT. */
   dt: number;
-  /** Width of a hit (Mexican hat σ, nodes). */
+  /** Width (σ, bodies) of a hit and of a straight pulse. */
   sigma: number;
-  /** Bodies and springs drawn one by one, or the field as an image. */
-  bodies: boolean;
-  /**
-   * Kick amplitudes of a hit and of a line source. The colour scale is fixed
-   * (DISPLAY_SCALE); these set a ring a quarter of the way across, and a
-   * straight pulse, to about 0.8 and 0.6 of full colour.
-   */
+  /** Peak outward speed of a hit (bodies per time unit). */
   hitAmp: number;
-  lineAmp: number;
+  /** Peak displacement of a straight pulse (spacings). */
+  pulseAmp: number;
 }
 
-/** Displacement drawn at full colour. */
-export const DISPLAY_SCALE = 1;
-
 /**
- * The grid sizes. Few runs a smaller step so that it still takes about one
- * step per frame (any dt ≤ 1/√2 is stable); Many a smaller one than Lots for
- * the same reason. A hit is σ = 3 nodes wide (its main wavelength is about
- * 4.4σ, and the lattice carries waves of 12 nodes or more cleanly); on Few,
- * 1.5 (σ = 1 is mostly lattice ripples, which linger: 5% of the hit is
- * still there after the ring has gone).
+ * The grid sizes. Every body and spring is drawn, so these are set by what
+ * shows on a ~700 px field: Few has bodies about 29 px apart, Many 15 px,
+ * Lots 7 px. A hit is about 1.2–2 bodies wide; the amplitudes push the
+ * bodies near the source about 0.4 (Few), 0.5 (Many) and 0.6 (Lots) of a
+ * spacing, more where the bodies are closer together on screen, so the
+ * wobble shows on every level (see the tests).
  */
 export const LEVELS: Record<LevelId, Level> = {
-  few: { id: 'few', label: 'Few', n: 32, dt: 0.05, sigma: 1.5, bodies: true, hitAmp: 5, lineAmp: 1.4 },
-  many: { id: 'many', label: 'Many', n: 128, dt: 0.25, sigma: 3, bodies: false, hitAmp: 4, lineAmp: 0.7 },
-  lots: { id: 'lots', label: 'Lots', n: 512, dt: 0.5, sigma: 3, bodies: false, hitAmp: 8, lineAmp: 0.7 },
+  few: { id: 'few', label: 'Few', n: 24, dt: 0.025, sigma: 1.2, hitAmp: 0.47, pulseAmp: 0.3 },
+  many: { id: 'many', label: 'Many', n: 48, dt: 0.05, sigma: 1.5, hitAmp: 0.5, pulseAmp: 0.3 },
+  lots: { id: 'lots', label: 'Lots', n: 96, dt: 0.15, sigma: 2, hitAmp: 0.45, pulseAmp: 0.3 },
 };
 export const LEVEL_IDS: LevelId[] = ['few', 'many', 'lots'];
+export const DEFAULT_LEVEL: LevelId = 'many';
 
-/** Nodes per side of the simulated grid for n visible, with a PML of `pml` nodes and the frame. */
-export function gridSize(n: number, pml = PML): number {
-  return n + 2 * (pml + 1);
+/** Bodies per side of the simulated grid for n visible: the absorbing layer and the frame on each side. */
+export function gridSize(n: number, border = BORDER): number {
+  return n + 2 * (border + 1);
 }
 
-/** PML damping at depth d (nodes, may be fractional) into a layer `pml` deep. */
-export function pmlSigma(d: number, pml = PML, sigmaMax = PML_SIGMA_MAX): number {
-  if (d <= 0 || pml <= 0) return 0;
-  return sigmaMax * Math.min(d / pml, 1) ** PML_POWER;
+/** Damping rate at depth d (bodies) into a layer `border` deep. */
+export function dampRate(d: number, border = BORDER, max = DAMP_MAX, power = DAMP_POWER): number {
+  if (d <= 0 || border <= 0) return 0;
+  return max * Math.min(d / border, 1) ** power;
 }
 
-/** Depth into the PML of position x (nodes; springs sit at half-integers) on a grid of nx nodes. */
-export function pmlDepth(x: number, nx: number, pml = PML): number {
-  const lo = pml + 1;
-  const hi = nx - pml - 2;
-  return Math.max(lo - x, x - hi, 0);
+/** Depth into the absorbing layer of grid index i on a grid of nx bodies (0 inside the visible field). */
+export function borderDepth(i: number, nx: number, border = BORDER): number {
+  const lo = border + 1;
+  const hi = nx - border - 2;
+  return Math.max(lo - i, i - hi, 0);
 }
 
-/**
- * The hit: a zero-mean ("Mexican hat") velocity kick,
- *   Δp = A · [(1 − q) − κ] · e^(−q),  q = r² / (2σ²),
- * over nodes within HIT_RADIUS·σ. (1 − q)·e^(−q) has zero integral in 2D;
- * κ makes the sum over the discrete nodes exactly zero too. A plain kick
- * would leave a raised disc behind the ring (the real 2D wake); a zero-mean
- * one leaves a clean ring.
- */
-export const HIT_RADIUS = 4;
-
-export function hitReach(sigma: number): number {
-  return Math.ceil(HIT_RADIUS * sigma);
-}
-
-/** κ for a 2D hit of width σ (see above). */
-export function hitKappa(sigma: number): number {
-  const R = hitReach(sigma);
-  let a = 0;
-  let b = 0;
-  for (let y = -R; y <= R; y++) {
-    for (let x = -R; x <= R; x++) {
-      const q = (x * x + y * y) / (2 * sigma * sigma);
-      const g = Math.exp(-q);
-      a += (1 - q) * g;
-      b += g;
-    }
-  }
-  return a / b;
-}
-
-/** κ for the 1D kick of a line source, (1 − x²/σ²) · e^(−x²/2σ²), zero-mean in 1D. */
-export function lineKappa(sigma: number): number {
-  const R = hitReach(sigma);
-  let a = 0;
-  let b = 0;
-  for (let x = -R; x <= R; x++) {
-    const g = Math.exp(-(x * x) / (2 * sigma * sigma));
-    a += (1 - (x * x) / (sigma * sigma)) * g;
-    b += g;
-  }
-  return a / b;
-}
-
-/** The 2D hit's kick at offset (x, y) nodes from its centre, for amplitude 1. */
-export function hitKick(x: number, y: number, sigma: number, kappa: number): number {
-  const R = hitReach(sigma);
-  if (Math.abs(x) > R || Math.abs(y) > R) return 0;
-  const q = (x * x + y * y) / (2 * sigma * sigma);
-  return (1 - q - kappa) * Math.exp(-q);
-}
-
-/** The line source's kick at offset x nodes from its column, for amplitude 1. */
-export function lineKick(x: number, sigma: number, kappa: number): number {
-  if (Math.abs(x) > hitReach(sigma)) return 0;
-  const g = Math.exp(-(x * x) / (2 * sigma * sigma));
-  return (1 - (x * x) / (sigma * sigma) - kappa) * g;
+/** Shear-wave speed over compression-wave speed for a rest length L0 (spacings): √(1 − L0). */
+export function shearRatio(rest: number): number {
+  return Math.sqrt(Math.max(0, 1 - rest));
 }

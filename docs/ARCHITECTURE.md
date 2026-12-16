@@ -755,64 +755,70 @@ settle time after each change, from the distance the change has to travel to the
 optional reference, pins, readout and adaptive resolution. It writes `data-steps`, `data-grid`,
 `data-settled`, `data-shapes` and `data-ref-rms` on `#wave-stage` for the smoke test.
 
-## lattice/ (the Springs tab's mass-spring lattice)
+## lattice/ (the Springs tab's spring net)
 
-Units: body spacing 1, unit masses and springs, c = 1 body per time unit. Grid nodes (i, j), row 0
-at the bottom; the visible field is nodes [lo, lo + n) on each axis, lo = `PML` + 1; around it the
-hidden PML, and around that the frame (one ring of clamped nodes). Normalised field coordinates
-(clamp strokes, pointer) run 0..1 across the visible field, x right and y up.
+Units: body spacing 1, unit masses, spring stiffness 1, compression waves 1 body per time unit.
+Bodies (i, j) on the grid, row 0 at the bottom, index j·nx + i; each rests on its grid point and is
+displaced by (ux, uy). The visible field is bodies [lo, lo + n) on each axis, lo = `BORDER` + 1;
+around it the hidden absorbing layer, and around that the frame (one ring of clamped bodies).
+Normalised field coordinates (clamp strokes, pointer) run 0..1 across the visible field, x right
+and y up.
 
 ### `lattice/scheme.ts`
-`MAX_COURANT`, `PML` (16), `PML_SIGMA_MAX` (1.2), `PML_POWER` (3), `DISPLAY_SCALE`; `LEVELS`
-(`few` 32², dt 0.05, hit σ 1.5; `many` 128², dt 0.25, σ 3; `lots` 512², dt 0.5, σ 3; each with
-its hit and line-source amplitudes and whether it is drawn as bodies) and `LEVEL_IDS`;
-`gridSize(n)`, `pmlSigma(d)`, `pmlDepth(x, nx)`; the zero-mean kicks `hitKick` / `hitKappa`
-(2D Mexican hat, κ makes the node sum exactly zero), `lineKick` / `lineKappa` (1D, for a line
-source) and `hitReach(σ)` (4σ). The scheme: p = px + py at the nodes (body velocity), sx and sy
-the stretches of the springs to the right and above; per step u += dt·p (p from before the
-update), then the springs, then p; clamped nodes have p = 0.
+The physics in a comment (exact spring force, pre-tension, L0 = 0 as the wave equation, c_P = 1
+and c_S = √(1 − L0)). `STABLE_DT` (1/√2) and `MAX_DT` (0.35); `BORDER` (24), `DAMP_MAX` (0.8),
+`DAMP_POWER` (2), `PML_ALPHA` (0: off, see the comment); `REST_DEFAULT` (0.5), `REST_MAX` (0.9); `GRAB_MAX` (3),
+`GRAB_TAU`, `GRAB_RELEASE_MAX`; `LEVELS` (`few` 24², dt 0.025; `many` 48², dt 0.05, the default;
+`lots` 96², dt 0.15; each with its hit width σ, hit speed and pulse size), `LEVEL_IDS`,
+`DEFAULT_LEVEL`; `gridSize(n)`, `dampRate(d)`, `borderDepth(i, nx)`, `shearRatio(L0)`.
 
-### `lattice/stepper.ts`
-`CpuLattice(n, {pml, sigmaMax, dt, fixed})`: the same scheme on Float64Arrays (`px`, `py`, `sx`,
-`sy`, `u`, `mask`), `step()`, `hit(gi, gj, a, σ)`, `lineSource(gi, a, σ)`, `energy()`, `calm()`,
-`setFrame(fixed)` (sets or clears the Fixed ring, then pins), `pin()` (puts clamped bodies at rest
-at u = 0, moving their springs' stretch to match), `at(i, j)` (index of a visible node). For tests
-only.
+### `lattice/net.ts`
+`SpringNet(n, {border, dampMax, dampPower, pmlAlpha, dt, rest, fixed})`: Float64Arrays `ux`, `uy`,
+`vx`, `vy` (velocities half a step behind) and `mask`. `step()` (leapfrog: kick, drift; the PML's
+damping and memory trapezoidal), `hit(gi, gj, amp, σ, twist?)` (outward or sideways kick, zero net
+momentum), `pulse(gi, amp, σ, 'push' | 'shake')` (a straight pulse running right, with the PML
+memory of the layer rows set to match), `grab(c)` / `drag(dx, dy)` / `release()` / `snapGrabbed()` (while paused) / `pluck(c, dx,
+dy)`, `setMask(gridMask | null, fixed)` (adds the frame and, with Fixed, clamps every body outside
+the visible field and clears the PML memory; puts clamped bodies at rest), `calm()`, `rest` and `dt` setters,
+`energy()`, `momentum()`, `visibleStats()` (largest displacement and speed, kinetic energy),
+`at(i, j)`. Springs of the visible field are the real nonlinear ones; those with an end in the
+layer are linearised so the PML (Grote & Sim, per displacement component) is exact there.
 
-### `lattice/latticeGpu.ts`
-`unsupportedReason(gl)` and `LatticeGpu(gl, n, dt)`: RGBA32F ping-pong state (px, py, sx, sy),
-R32F ping-pong u, an R8 mask (255 = clamped). `step()` (u, spring and body passes), `hit`,
-`lineSource` (a kick pass), `calm()`, `setMask(nx × nx bytes)` (then two pin passes, as
-`CpuLattice.pin`), `resize(n, dt)` (leaves an empty mask), and the draws:
-`drawField(w, h, colors, scale)` (bilinear u, clamps filled) and `drawBodies(...)` (instanced
-spring bars coloured by stretch, then instanced discs coloured by u, square pins for clamps). The
-GL helpers are copied from `waves/gpuSim.ts`.
+### `lattice/latticeDraw.ts`
+`unsupportedReason(gl)` and `NetDraw(gl)`: `draw(net, w, h, colors)` packs the visible bodies and
+the ring around them into an RGBA32F texture (x, y, speed, clamped) and draws every spring as an
+instanced bar between its bodies' positions (coloured by squeeze/stretch and tilt) and every body
+as an instanced disc (coloured by speed; square pins for clamps). Module constants `SPEED_SCALE`,
+`STRETCH_SCALE`, `TILT_SCALE`, `BODY_RADIUS`.
 
 ### `lattice/clamps.ts`
-`PresetId` (`empty`, `slit`, `double`), `presetMask(id, n)` (a wall at `WALL_X` = 0.3 with gaps
-from `slitSizes(n)`), `Stroke` ({clamp, brush, normalised points}), `line` (8-connected
-Bresenham), `stamp` (square brush), `drawStroke`, `clampMask(preset, strokes, n)`,
-`countClamped`, `colOf`, `SOURCE_X` (where a preset's straight wave starts), `Tool`, `BRUSHES`,
-and `gridMask(vis, n, fixed)`: the whole grid's mask (255 = clamped): the frame (the outermost
-ring, and also, with Edges: Fixed, the ring just outside the visible field), the visible clamps,
-and a clamp touching the edge extended through the PML to the frame.
+`PresetId` (`empty`, `slit`, `double`), `presetMask(id, n)` (a wall at `WALL_X` = 0.4 with gaps
+from `slitSizes(n)`), `sourceCol(σ)` (where straight pulses start), `Stroke` ({clamp, brush,
+normalised points}), `line` (8-connected Bresenham), `stamp` (square brush), `drawStroke`,
+`clampMask(preset, strokes, n)`, `countClamped`, `colOf`, `Tool` (`hit`, `grab`, `clamp`,
+`unclamp`), `BRUSHES`, and `gridMask(vis, n, fixed)`: the whole grid's mask (255 = clamped): the
+frame, with Edges: Fixed every body outside the visible field, the visible clamps, and a clamp
+touching the edge extended through the layer to the frame.
 
 ### `lattice/latticeView.ts`
 `LatticeView(callbacks)`: the focusable layer over the canvas. Pointer: a click hits (`onHit(i,
-j)`), a drag with Clamp or Unclamp is a stroke (`onStrokeStart/Move/End` in normalised
-coordinates). Keyboard: arrows move a cursor (Shift: n/8), Enter uses the tool there, Space
-`onTogglePlay`. `refresh()` keeps the cursor in place across grid sizes.
+j)`), a drag with Grab holds a body (`onGrabStart(i, j)`, `onGrabMove(x, y)`, `onGrabEnd`), a drag
+with Clamp or Unclamp is a stroke (`onStrokeStart/Move/End`, normalised and clamped to the field;
+`onGrabMove` is not clamped, so a body by the edge can be pulled outward). Keyboard: arrows move a
+cursor (Shift: n/8), Enter uses the tool there (Grab: `onPluck`), Space `onTogglePlay`.
+`refresh()` keeps the cursor in place across grid sizes.
 
 ### `app/springsTab.ts`
-`SpringsTab({reducedMotion})` with `setShown(bool)` and `readTheme()`. Owns the level, tool,
-brush, preset, strokes, edges, playback and the `LatticeGpu`, which it creates on the first
-`setShown(true)` and rebuilds after a WebGL context loss and restore. Uploads the grid's mask
-(`gridMask`) before any kick or step. Editing the clamps calms the
-field; a preset clears the strokes, calms and sends a straight wave; a level change rebuilds the
-grid and sends a wave (a preset's) or hits the centre (Empty). Steps per second:
-speed · n/2 / 4 s / dt, at most 24 a frame; Lots drops to Many below 45 fps unless chosen by
-hand. Writes `data-steps`, `data-grid`, `data-level`, `data-clamped`, `data-hits` and
-`data-edges` on `#spring-stage` for the smoke test.
+`SpringsTab({reducedMotion})` with `setShown(bool)` and `readTheme()`. Owns the level, rest
+length, tool, brush, preset, strokes, edges, playback, the `SpringNet` (rebuilt on a level change)
+and the `NetDraw` (created on the first `setShown(true)`, rebuilt after a WebGL context loss and
+restore). Gives the net its clamps (`gridMask`) before any kick or step. Editing the clamps calms
+the field; a preset clears the strokes, calms and sends a push wave; a level change sends a wave
+(a preset's) or hits the centre (Empty); a field under 600 px wide opens on Few. Steps per second:
+speed · n/2 / 4 s / dt, at most 12 a frame and at most 7 ms of stepping a frame. While paused a
+grabbed body is put straight on the pointer. Writes `data-steps`, `data-grid`, `data-level`, `data-clamped`, `data-hits`, `data-grabs`,
+`data-grabbed`, `data-edges`, `data-rest`, `data-max-disp` and `data-kinetic` on `#spring-stage`
+for the smoke test.
 
 ## Build
 `npm run build` → `dist/` (static site; three.js and the PSF worker bundled, the worker

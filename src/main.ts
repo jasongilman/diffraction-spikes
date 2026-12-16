@@ -11,8 +11,9 @@
  * spreading starlight into a fan, with its own views. Roman model
  * (app/romanTab.ts): NASA's 3D model of the Roman Space Telescope, with parts
  * to hide and its struts compared with the Roman preset. Springs
- * (app/springsTab.ts): a field of bodies joined by springs, where a hit
- * spreads as a ring, with clamps for walls and slits. Every edit updates the
+ * (app/springsTab.ts): a net of bodies joined by springs, moving in the
+ * plane, where a hit spreads as a ring and a grabbed body wobbles back, with
+ * clamps for walls and slits. Every edit updates the
  * views of its tab.
  */
 import type { ApertureId, CameraPreset, LightId, PsfOptions, PresetId, Strut, TelescopeConfig, ThemeMode } from './config/types';

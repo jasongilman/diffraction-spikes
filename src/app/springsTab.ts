@@ -1,26 +1,30 @@
 /**
- * The Springs tab: a field of bodies joined by springs (a mass-spring
- * lattice). Each body accelerates toward the average of its four
- * neighbours, which is the wave equation: hit one and a ring spreads out.
- * Bodies can be clamped (walls, slits); the outer edge absorbs the waves
- * (a hidden PML in front of an immovable frame) or, with Edges: Fixed,
- * reflects them.
+ * The Springs tab: a net of bodies joined by real springs, moving in the
+ * plane of the screen. Each body is pulled by its four springs; the outer
+ * frame holds the net stretched. Hit a body and a ring of squeezed springs
+ * spreads out; grab one and pull, and let go; push a whole column for a
+ * straight wave. With the springs' rest length above zero, squeezing waves
+ * (compression) outrun sideways ones (shear). Bodies can be clamped (walls,
+ * slits); the outer edge absorbs the waves (a hidden PML in front of an
+ * immovable frame) or, with Edges: Fixed, reflects them.
  *
- * It owns its state and its animation loop; the page (main.ts) tells it when
- * it is shown and when the theme changes.
+ * The net is stepped on the CPU (lattice/net.ts) and drawn with WebGL2
+ * (lattice/latticeDraw.ts). The tab owns its state and its animation loop;
+ * the page (main.ts) tells it when it is shown and when the theme changes.
  */
-import { LatticeGpu, unsupportedReason, type LatticeColors } from '../lattice/latticeGpu';
-import { DISPLAY_SCALE, LEVELS, LEVEL_IDS, PML, type LevelId } from '../lattice/scheme';
+import { NetDraw, unsupportedReason, type NetColors } from '../lattice/latticeDraw';
+import { SpringNet, type PulseKind } from '../lattice/net';
+import { BORDER, DEFAULT_LEVEL, LEVELS, LEVEL_IDS, REST_DEFAULT, REST_MAX, shearRatio, type LevelId } from '../lattice/scheme';
 import {
   BRUSHES,
   PRESET_IDS,
   PRESET_LABELS,
-  SOURCE_X,
   clampMask,
   colOf,
   countClamped,
   gridMask,
   line,
+  sourceCol,
   stamp,
   type Brush,
   type PresetId,
@@ -31,17 +35,19 @@ import { LatticeView } from '../lattice/latticeView';
 import { watchSize, watchVisibility } from './lifecycle';
 
 const SPEED = { min: 0.25, max: 4 };
-/** At ×1 a ring takes this long (s) to go from the centre to the edge. */
+/** At ×1 a compression ring takes this long (s) to go from the centre to the edge. */
 const CENTRE_TO_EDGE_S = 4;
-const MAX_STEPS_PER_FRAME = 24;
+const MAX_STEPS_PER_FRAME = 12;
+/** Stop stepping a frame once this much time (ms) has gone on it, so a slow device keeps drawing (the motion just runs slower). */
+const STEP_BUDGET_MS = 7;
+/** Below this field width (CSS px) the tab opens on Few, so the bodies stay far enough apart to see them wobble. */
+const NARROW_FIELD_PX = 600;
 const SLIDER_MAX = 200;
-/** Adaptive resolution: step Lots down to Many if frames run slower than this for a whole window. */
-const MIN_FPS = 45;
-const FPS_WINDOW_S = 2;
-const DEFAULT_LEVEL: LevelId = 'lots';
+/** Enter with Grab pulls the body this far (spacings, right and up) and lets go. */
+const PLUCK: [number, number] = [0.8, 0.4];
 
 const PRESET_NOTES: Record<PresetId, string> = {
-  empty: 'No clamps: hit a body anywhere, or send a straight wave in from the left.',
+  empty: 'No clamps: hit or grab a body anywhere, or send a straight wave in from the left.',
   slit: 'A wall of clamped bodies with one gap. A straight wave comes in from the left; the part that gets through the gap spreads out behind it as a ring, as if the gap were a new source (Huygens’ principle). The wall reflects the rest.',
   double:
     'A wall with two gaps. Each gap sends out its own ring; where the two rings overlap they add up in some directions and cancel in others. With a steady wave instead of one pulse, that is the double-slit pattern of the Diffraction tab.',
@@ -49,6 +55,7 @@ const PRESET_NOTES: Record<PresetId, string> = {
 
 const TOOL_HINTS: Record<Tool, string> = {
   hit: 'Click a body to hit it',
+  grab: 'Drag a body, then let go',
   clamp: 'Drag to clamp bodies',
   unclamp: 'Drag to free clamped bodies',
 };
@@ -73,50 +80,56 @@ function hexToRgb(hex: string): [number, number, number] {
 export class SpringsTab {
   // ---- state
   private levelId: LevelId = DEFAULT_LEVEL;
-  /** The grid was lowered automatically (only the default level is). */
-  private autoLowered = false;
-  private userLevel = false;
   private tool: Tool = 'hit';
   private brush: Brush = 1;
   private preset: PresetId = 'empty';
   private strokes: Stroke[] = [];
   private fixed = false;
+  private rest = REST_DEFAULT;
   private paused: boolean;
   private speed = 1;
   private hits = 0;
+  private grabs = 0;
   /** The visible field's clamps (n × n), kept in step with the strokes. */
   private visMask: Uint8Array = new Uint8Array(0);
   private clamped = 0;
 
   // ---- simulation and view
-  private lattice: LatticeGpu | null = null;
+  private net: SpringNet;
+  private drawer: NetDraw | null = null;
   private readonly canvas = $<HTMLCanvasElement>('spring-canvas');
   private readonly box = $('spring-field-box');
   private readonly stage = $('spring-stage');
   private readonly view: LatticeView;
-  private colors: LatticeColors = {
-    zero: [0.93, 0.94, 0.96],
-    crest: [0.96, 0.45, 0.19],
-    trough: [0.15, 0.49, 0.88],
-    obstacle: [0.1, 0.12, 0.15],
+  private colors: NetColors = {
+    background: [0.93, 0.94, 0.96],
+    body: [1, 1, 1],
+    fast: [0.85, 0.2, 0.45],
     rim: [0.49, 0.53, 0.59],
-    springRest: [0.73, 0.76, 0.8],
-    springTaut: [0.1, 0.12, 0.15],
+    obstacle: [0.1, 0.12, 0.15],
+    spring: [0.73, 0.76, 0.8],
+    squeezed: [0.96, 0.45, 0.19],
+    stretched: [0.15, 0.49, 0.88],
+    tilted: [0.1, 0.12, 0.15],
   };
   private shown = false;
-  /** The lattice has been created (on the first setShown(true)). */
+  /** The drawing context has been created (on the first setShown(true)). */
   private started = false;
   private onScreen = true;
   private raf = 0;
   private lastFrame = 0;
   private stepCarry = 0;
   private dirty = { mask: true, field: true };
-  private fps = { frames: 0, time: 0, cooldown: 0 };
 
   constructor(opts: { reducedMotion: boolean }) {
     this.paused = opts.reducedMotion;
+    this.net = this.makeNet();
     this.view = new LatticeView({
       onHit: (i, j) => this.hit(i, j),
+      onGrabStart: (i, j) => this.grabStart(i, j),
+      onGrabMove: (x, y) => this.grabMove(x, y),
+      onGrabEnd: () => this.grabEnd(),
+      onPluck: (i, j) => this.pluck(i, j),
       onStrokeStart: (x, y) => this.strokeStart(x, y),
       onStrokeMove: (x, y) => this.strokeMove(x, y),
       onStrokeEnd: () => this.strokeEnd(),
@@ -143,11 +156,18 @@ export class SpringsTab {
 
   setShown(shown: boolean): void {
     this.shown = shown;
-    // The WebGL context and its textures are made the first time the tab is opened, not at page load.
+    // The WebGL context is made the first time the tab is opened, not at page load.
     if (shown && !this.started) {
       this.started = true;
-      this.initLattice();
-      this.dirty.mask = true;
+      // A narrow field (a phone) opens on Few: on Many the bodies would be too close to see them wobble.
+      const w = this.box.clientWidth;
+      if (w > 0 && w < NARROW_FIELD_PX && this.levelId === DEFAULT_LEVEL) {
+        this.levelId = 'few';
+        this.net = this.makeNet();
+        this.rebuildMask();
+        this.view.refresh();
+      }
+      this.initDraw();
       this.start();
       this.renderControls();
     }
@@ -164,13 +184,15 @@ export class SpringsTab {
     const cs = getComputedStyle(document.documentElement);
     const get = (name: string) => hexToRgb(cs.getPropertyValue(name) || '#888888');
     this.colors = {
-      zero: get('--wave-zero'),
-      crest: get('--wave-crest'),
-      trough: get('--wave-trough'),
-      obstacle: get('--wave-obstacle'),
+      background: get('--wave-zero'),
+      body: get('--spring-body'),
+      fast: get('--spring-fast'),
       rim: get('--spring-rim'),
-      springRest: get('--spring-rest'),
-      springTaut: get('--spring-taut'),
+      obstacle: get('--wave-obstacle'),
+      spring: get('--spring-rest'),
+      squeezed: get('--wave-crest'),
+      stretched: get('--wave-trough'),
+      tilted: get('--spring-taut'),
     };
     this.dirty.field = true;
     this.schedule();
@@ -182,14 +204,18 @@ export class SpringsTab {
     return LEVELS[this.levelId];
   }
 
-  private initLattice(): void {
-    const gl = this.canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false, stencil: false, preserveDrawingBuffer: true });
+  private makeNet(): SpringNet {
+    return new SpringNet(this.level.n, { dt: this.level.dt, rest: this.rest, fixed: this.fixed });
+  }
+
+  private initDraw(): void {
+    const gl = this.canvas.getContext('webgl2', { antialias: true, alpha: false, depth: false, stencil: false, preserveDrawingBuffer: true });
     let reason = unsupportedReason(gl);
     if (!reason && gl) {
       try {
-        this.lattice = new LatticeGpu(gl, this.level.n, this.level.dt);
+        this.drawer = new NetDraw(gl);
       } catch (err) {
-        reason = `The springs could not start here: ${(err as Error).message}`;
+        reason = `The springs could not be drawn here: ${(err as Error).message}`;
       }
     }
     if (reason) {
@@ -198,18 +224,18 @@ export class SpringsTab {
       msg.hidden = false;
       this.stage.hidden = true;
       for (const b of document.querySelectorAll<HTMLButtonElement>('#spring-controls button:not(.help-btn)')) b.disabled = true;
-      $<HTMLInputElement>('spring-speed').disabled = true;
+      for (const id of ['spring-speed', 'spring-rest']) $<HTMLInputElement>(id).disabled = true;
     }
   }
 
   /** The browser took the GPU away (backgrounded phone, GPU reset): stop, and say so until it comes back. */
   private contextLost(e: Event): void {
     e.preventDefault();
-    this.lattice = null;
+    this.drawer = null;
     if (this.raf) cancelAnimationFrame(this.raf);
     this.raf = 0;
     const msg = $('spring-unsupported');
-    msg.textContent = 'The graphics were reset by the browser; the springs will restart when they come back.';
+    msg.textContent = 'The graphics were reset by the browser; the springs will come back when they do.';
     msg.hidden = false;
     this.renderControls();
   }
@@ -218,30 +244,24 @@ export class SpringsTab {
     const gl = this.canvas.getContext('webgl2');
     if (!gl || unsupportedReason(gl)) return;
     try {
-      this.lattice = new LatticeGpu(gl, this.level.n, this.level.dt);
+      this.drawer = new NetDraw(gl);
     } catch {
       return;
     }
     $('spring-unsupported').hidden = true;
-    this.stepCarry = 0;
-    this.dirty.mask = true;
-    this.start();
+    this.dirty.field = true;
     this.renderControls();
+    this.schedule();
   }
 
-  private setLevel(id: LevelId, auto = false): void {
-    // Choosing a level by hand (even the one in use) keeps it: no automatic fallback.
-    if (!auto) this.userLevel = true;
+  private setLevel(id: LevelId): void {
     if (id === this.levelId) return;
     this.levelId = id;
-    this.autoLowered = auto;
     this.stepCarry = 0;
-    if (this.lattice) {
-      this.lattice.resize(this.level.n, this.level.dt);
-      // resize() leaves an empty mask: rebuild it now, so the starting kick and steps see the clamps.
-      this.rebuildMask();
-      this.start();
-    }
+    this.net = this.makeNet();
+    this.rebuildMask();
+    this.syncMask();
+    if (this.drawer) this.start();
     this.view.refresh();
     this.renderControls();
     this.schedule();
@@ -252,14 +272,14 @@ export class SpringsTab {
     if (this.preset === 'empty') {
       const c = Math.floor(this.level.n / 2);
       this.hit(c, c);
-    } else this.pulse();
+    } else this.pulse('push');
   }
 
   private hit(i: number, j: number): void {
-    const L = this.lattice;
-    if (!L) return;
+    if (!this.drawer) return;
+    const N = this.net;
     this.syncMask();
-    L.hit(L.lo + i, L.lo + j, this.level.hitAmp, this.level.sigma);
+    N.hit(N.lo + i, N.lo + j, this.level.hitAmp, this.level.sigma);
     this.kicked();
   }
 
@@ -277,17 +297,60 @@ export class SpringsTab {
     this.advance(Math.max(1, Math.round(this.stepsPerSecond() / 30)));
   }
 
-  /** A straight wave from near the left edge, across the whole height (and the hidden border). */
-  private pulse(): void {
-    const L = this.lattice;
-    if (!L) return;
+  /** A straight wave from near the left edge, across the whole height, moving right. */
+  private pulse(kind: PulseKind): void {
+    if (!this.drawer) return;
+    const N = this.net;
     this.syncMask();
-    L.lineSource(L.lo + colOf(SOURCE_X, this.level.n), this.level.lineAmp, this.level.sigma);
+    N.pulse(N.lo + sourceCol(this.level.sigma), this.level.pulseAmp, this.level.sigma, kind);
     this.kicked();
   }
 
+  // ---------------------------------------------------------------- grab
+
+  private grabStart(i: number, j: number): void {
+    if (!this.drawer) return;
+    this.syncMask();
+    if (this.net.grab(this.net.at(i, j))) {
+      this.grabs++;
+      this.schedule();
+    }
+  }
+
+  /** The pointer is at normalised (x, y): pull the grabbed body toward it. */
+  private grabMove(x: number, y: number): void {
+    const N = this.net;
+    const c = N.grabbedBody;
+    if (c < 0) return;
+    const n = N.n;
+    const i = (c % N.nx) - N.lo;
+    const j = Math.floor(c / N.nx) - N.lo;
+    N.drag(x * n - (i + 0.5), y * n - (j + 0.5));
+    // Paused, the body still follows the pointer (its neighbours wait for Play).
+    if (!this.running()) {
+      N.snapGrabbed();
+      this.dirty.field = true;
+    }
+    this.schedule();
+  }
+
+  private grabEnd(): void {
+    this.net.release();
+    this.schedule();
+  }
+
+  private pluck(i: number, j: number): void {
+    if (!this.drawer) return;
+    this.syncMask();
+    this.net.pluck(this.net.at(i, j), PLUCK[0], PLUCK[1]);
+    this.grabs++;
+    if (this.paused) this.stepOnce();
+    this.dirty.field = true;
+    this.schedule();
+  }
+
   private calm(): void {
-    this.lattice?.calm();
+    this.net.calm();
     this.dirty.field = true;
     this.schedule();
   }
@@ -299,11 +362,10 @@ export class SpringsTab {
     this.schedule();
   }
 
-  /** Upload the mask now if it changed (before any kick or step, so they see the current clamps). */
+  /** Give the net the clamps now if they changed (before any kick or step, so they see the current clamps). */
   private syncMask(): void {
-    const L = this.lattice;
-    if (!L || !this.dirty.mask) return;
-    L.setMask(gridMask(this.visMask, this.level.n, this.fixed));
+    if (!this.dirty.mask) return;
+    this.net.setMask(gridMask(this.visMask, this.level.n, this.fixed), this.fixed);
     this.clamped = countClamped(this.visMask);
     this.dirty.mask = false;
     this.dirty.field = true;
@@ -311,13 +373,11 @@ export class SpringsTab {
   }
 
   private advance(k: number): void {
-    const L = this.lattice;
-    if (!L) return;
-    for (let s = 0; s < k; s++) L.step();
+    for (let s = 0; s < k; s++) this.net.step();
     if (k > 0) this.dirty.field = true;
   }
 
-  /** Steps per second at the current speed: a ring crosses from the centre to the edge in CENTRE_TO_EDGE_S at ×1. */
+  /** Steps per second at the current speed: a compression ring crosses from the centre to the edge in CENTRE_TO_EDGE_S at ×1. */
   private stepsPerSecond(): number {
     return (this.speed * this.level.n) / 2 / CENTRE_TO_EDGE_S / this.level.dt;
   }
@@ -327,7 +387,7 @@ export class SpringsTab {
   private stroke: Stroke | null = null;
 
   private strokeStart(x: number, y: number): void {
-    if (this.tool === 'hit') return;
+    if (this.tool !== 'clamp' && this.tool !== 'unclamp') return;
     // Editing the clamps calms the field: the bodies stop, the clamps stay.
     this.calm();
     this.stroke = { clamp: this.tool === 'clamp', brush: this.brush, points: [[x, y]] };
@@ -360,15 +420,15 @@ export class SpringsTab {
   // ---------------------------------------------------------------- loop
 
   private running(): boolean {
-    return !!this.lattice && this.shown && this.onScreen && !this.paused && document.visibilityState !== 'hidden';
+    return !!this.drawer && this.shown && this.onScreen && !this.paused && document.visibilityState !== 'hidden';
   }
 
   private updateRunning(): void {
     const play = $<HTMLButtonElement>('spring-play');
     play.textContent = this.paused ? 'Play' : 'Pause';
     play.setAttribute('aria-pressed', String(this.paused));
-    $<HTMLButtonElement>('spring-step').disabled = !this.paused || !this.lattice;
-    $('spring-status').textContent = this.lattice && this.paused ? 'Paused' : '';
+    $<HTMLButtonElement>('spring-step').disabled = !this.paused || !this.drawer;
+    $('spring-status').textContent = this.drawer && this.paused ? 'Paused' : '';
     if (this.running() && !this.raf) {
       this.lastFrame = 0;
       this.raf = requestAnimationFrame((t) => this.frame(t));
@@ -378,6 +438,7 @@ export class SpringsTab {
   private frame(now: number): void {
     this.raf = 0;
     if (!this.running()) {
+      // Paused (or off screen): just draw what changed.
       this.flush();
       return;
     }
@@ -389,31 +450,17 @@ export class SpringsTab {
       const k = Math.min(Math.floor(this.stepCarry), MAX_STEPS_PER_FRAME);
       this.stepCarry = Math.min(this.stepCarry - k, 1);
       this.syncMask();
-      this.advance(k);
-      this.watchFps(gap);
+      const t0 = performance.now();
+      let done = 0;
+      while (done < k) {
+        this.net.step();
+        done++;
+        if (performance.now() - t0 > STEP_BUDGET_MS) break;
+      }
+      if (done > 0) this.dirty.field = true;
     }
     this.flush();
     this.raf = requestAnimationFrame((t) => this.frame(t));
-  }
-
-  /** Step the default grid (Lots) down to Many if the frame rate stays low. */
-  private watchFps(dt: number): void {
-    const f = this.fps;
-    if (this.userLevel || this.levelId !== 'lots') return;
-    if (f.cooldown > 0) {
-      f.cooldown -= dt;
-      return;
-    }
-    f.frames++;
-    f.time += dt;
-    if (f.time < FPS_WINDOW_S) return;
-    const fps = f.frames / f.time;
-    f.frames = 0;
-    f.time = 0;
-    if (fps < MIN_FPS) {
-      f.cooldown = 3;
-      this.setLevel('many', true);
-    }
   }
 
   private schedule(): void {
@@ -421,25 +468,29 @@ export class SpringsTab {
     this.raf = requestAnimationFrame((t) => this.frame(t));
   }
 
-  /** Do the pending work: upload the mask, draw. */
+  /** Do the pending work: give the net its clamps, draw. */
   private flush(): void {
-    const L = this.lattice;
-    if (!L) return;
+    const N = this.net;
     this.syncMask();
-    if (this.dirty.field && this.shown) {
+    if (this.drawer && this.dirty.field && this.shown) {
       const { width: w, height: h } = this.canvas;
-      if (this.level.bodies) L.drawBodies(w, h, this.colors, DISPLAY_SCALE);
-      else L.drawField(w, h, this.colors, DISPLAY_SCALE);
+      this.drawer.draw(N, w, h, this.colors);
       this.dirty.field = false;
     }
     // State for the smoke test and for debugging.
+    const v = N.visibleStats();
     const st = this.stage.dataset;
-    st.steps = String(L.steps);
-    st.grid = `${L.n}x${L.n}`;
+    st.steps = String(N.steps);
+    st.grid = `${N.n}x${N.n}`;
     st.level = this.levelId;
     st.clamped = String(this.clamped);
     st.hits = String(this.hits);
+    st.grabs = String(this.grabs);
+    st.grabbed = String(N.grabbedBody >= 0);
     st.edges = this.fixed ? 'fixed' : 'absorbing';
+    st.rest = this.rest.toFixed(2);
+    st.maxDisp = v.maxDisp.toFixed(4);
+    st.kinetic = v.kinetic.toExponential(3);
   }
 
   // ---------------------------------------------------------------- layout
@@ -474,7 +525,7 @@ export class SpringsTab {
     this.strokes = [];
     this.rebuildMask();
     this.calm();
-    if (id !== 'empty') this.pulse();
+    if (id !== 'empty') this.pulse('push');
     this.renderControls();
   }
 
@@ -506,7 +557,7 @@ export class SpringsTab {
     }
     for (const b of document.querySelectorAll<HTMLButtonElement>('[data-spring-edges]')) {
       b.addEventListener('click', () => {
-        // The field keeps moving: bodies that become clamped are put at rest at height 0 (setMask).
+        // The field keeps moving: bodies that become clamped are put at rest on their grid points.
         this.fixed = b.dataset.springEdges === 'fixed';
         this.dirty.mask = true;
         this.syncMask();
@@ -521,7 +572,20 @@ export class SpringsTab {
       this.calm();
       this.renderControls();
     });
-    $('spring-pulse').addEventListener('click', () => this.pulse());
+    $('spring-pulse').addEventListener('click', () => this.pulse('push'));
+    $('spring-shake').addEventListener('click', () => this.pulse('shake'));
+
+    const rest = $<HTMLInputElement>('spring-rest');
+    rest.min = '0';
+    rest.max = String(REST_MAX);
+    rest.step = '0.05';
+    rest.addEventListener('input', () => {
+      // The net stays in balance at rest for any rest length, so the field keeps moving.
+      this.rest = Math.min(Math.max(Number(rest.value), 0), REST_MAX);
+      this.net.rest = this.rest;
+      this.renderControls();
+      this.schedule();
+    });
 
     const speed = $<HTMLInputElement>('spring-speed');
     speed.addEventListener('input', () => {
@@ -530,7 +594,7 @@ export class SpringsTab {
     });
     $('spring-play').addEventListener('click', () => this.togglePlay());
     $('spring-step').addEventListener('click', () => {
-      if (!this.lattice) return;
+      if (!this.drawer) return;
       this.stepOnce();
       this.schedule();
     });
@@ -551,8 +615,9 @@ export class SpringsTab {
     pressed('[data-spring-brush]', (b) => Number(b.dataset.springBrush) === this.brush);
     pressed('[data-spring-preset]', (b) => b.dataset.springPreset === this.preset);
     pressed('[data-spring-edges]', (b) => (b.dataset.springEdges === 'fixed') === this.fixed);
-    for (const b of document.querySelectorAll<HTMLButtonElement>('[data-spring-brush]')) b.disabled = this.tool === 'hit' || !this.lattice;
-    $<HTMLButtonElement>('spring-unclamp-all').disabled = !this.lattice || (this.strokes.length === 0 && this.preset === 'empty');
+    const clampTool = this.tool === 'clamp' || this.tool === 'unclamp';
+    for (const b of document.querySelectorAll<HTMLButtonElement>('[data-spring-brush]')) b.disabled = !clampTool || !this.drawer;
+    $<HTMLButtonElement>('spring-unclamp-all').disabled = !this.drawer || (this.strokes.length === 0 && this.preset === 'empty');
 
     const edited = this.strokes.length > 0 && this.preset !== 'empty';
     $('spring-preset-note').textContent = PRESET_NOTES[this.preset];
@@ -561,12 +626,22 @@ export class SpringsTab {
     ed.textContent = `${PRESET_LABELS[this.preset]}, with your clamps.`;
 
     const L = this.level;
-    $('spring-level-note').textContent =
-      `The field is ${L.n} × ${L.n} bodies (${(L.n * L.n).toLocaleString('en-US')}), with a hidden absorbing border ${PML} bodies deep around it` +
-      (this.autoLowered ? '. It was lowered from Lots automatically to keep the animation smooth on this device.' : '.');
+    $('spring-level-note').textContent = `The field is ${L.n} × ${L.n} bodies (${(L.n * L.n).toLocaleString('en-US')}), ${
+      this.fixed ? 'held at its edge by the fixed frame.' : `with a hidden absorbing border ${BORDER} bodies deep around it.`
+    }`;
     $('spring-hint').textContent = TOOL_HINTS[this.tool];
     this.box.classList.toggle('fixed-edges', this.fixed);
     this.box.dataset.tool = this.tool;
+
+    const rest = $<HTMLInputElement>('spring-rest');
+    if (Number(rest.value) !== this.rest) rest.value = String(this.rest);
+    const ratio = shearRatio(this.rest);
+    $('spring-rest-value').textContent = this.rest.toFixed(2);
+    rest.setAttribute('aria-valuetext', `rest length ${this.rest.toFixed(2)} of the spacing`);
+    $('spring-rest-note').textContent =
+      this.rest === 0
+        ? 'Zero-length springs: sideways waves travel as fast as squeezing ones.'
+        : `Sideways waves travel at ${ratio.toFixed(2)} × the speed of squeezing ones (along the rows and columns).`;
 
     const sp = $<HTMLInputElement>('spring-speed');
     const spos = String(logPos(this.speed, SPEED.min, SPEED.max));

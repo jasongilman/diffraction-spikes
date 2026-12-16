@@ -25,11 +25,13 @@
 // Then the Roman model tab: the URL hash, NASA's model loading, hiding parts, Optics only and Show
 // all, the view from the star and the overlay of the preset's struts, the comparison table, the
 // button that opens the Roman preset on the Telescopes tab, and loading #roman.
-// Then the Springs tab (last): ArrowRight from the Roman tab, the URL hash, its own panel, Many
-// (keeps software WebGL fast), the bodies moving, Pause and Step, a hit while paused showing, the
-// steps freezing on another tab and resuming on return, a click hitting (and changing the picture),
-// Enter and Space on the field, a clamp stroke changing data-clamped, Unclamp all, the slit presets,
-// Edges: Fixed, Few, the help buttons, and loading #springs and #lattice.
+// Then the Springs tab (last): ArrowRight from the Roman tab, the URL hash, its own panel, Many (the
+// default, 48 × 48), the bodies moving, Pause and Step, Calm putting every body back, a hit while
+// paused moving the bodies (data-max-disp) and the picture, the steps freezing on another tab and
+// resuming on return, a click hitting (the bodies move), Enter and Space on the field, Grab (a body
+// follows the pointer, and lets go), a clamp stroke changing data-clamped, Unclamp all, the slit
+// presets, the push and shake waves, the spring rest length, Edges: Fixed, Lots and Few, the help
+// buttons, and loading #springs and #lattice.
 // Then the Article tab (the default, with no hash): the Diffraction and One strut tabs' sections in
 // line and back in their tabs when those open, the simpler One strut controls there (Rotate and Strut
 // width from step 3), the strut-by-strut figure (Roman and Hubble, opening on one strut, Add strut:
@@ -502,15 +504,16 @@ try {
   check((await page.locator('#tab-springs').getAttribute('aria-selected')) === 'true' && (await page.isVisible('#panel-springs')), 'ArrowRight from the Roman tab opens the Springs tab');
   check(/#springs$/.test(page.url()) && !(await page.isVisible('#views')) && (await page.isVisible('#spring-canvas')), 'the Springs tab sets the URL hash and shows its own view');
   const spring = (k) => page.evaluate((key) => document.getElementById('spring-stage').dataset[key], k);
-  await page.click('[data-spring-level=many]');
+  const disp = async () => Number(await spring('maxDisp'));
   await page.waitForTimeout(300);
-  check((await spring('grid')) === '128x128' && (await page.getAttribute('[data-spring-level=many]', 'aria-pressed')) === 'true', 'Many gives a 128 × 128 field');
+  check((await spring('grid')) === '48x48' && (await page.getAttribute('[data-spring-level=many]', 'aria-pressed')) === 'true', 'Many (48 × 48) is the default');
   const springBox = page.locator('#spring-field-box');
   const centreField = () => page.evaluate(() => document.getElementById('spring-field-box').scrollIntoView({ block: 'center' }));
   await centreField();
   const q0 = Number(await spring('steps'));
   await page.waitForTimeout(1000);
   check(Number(await spring('steps')) > q0, 'the bodies are moving (steps advance)');
+  check((await disp()) > 0.01, `the starting hit moves the bodies (data-max-disp ${await spring('maxDisp')})`);
   await page.click('#spring-play');
   const q1 = Number(await spring('steps'));
   await page.waitForTimeout(500);
@@ -520,11 +523,12 @@ try {
   check(Number(await spring('steps')) > q1, 'Step advances them while paused');
   await page.click('#spring-reset');
   await page.waitForTimeout(200);
+  check((await disp()) === 0, 'Calm puts every body back on its grid point');
   const pausedCalm = await springBox.screenshot();
   const pb = await springBox.boundingBox();
   await page.mouse.click(pb.x + pb.width * 0.3, pb.y + pb.height * 0.6);
   await page.waitForTimeout(200);
-  check(!pausedCalm.equals(await springBox.screenshot()), 'a hit while paused shows (it moves on one Step)');
+  check((await disp()) > 0.005 && !pausedCalm.equals(await springBox.screenshot()), `a hit while paused moves the bodies (one Step) and shows (data-max-disp ${await spring('maxDisp')})`);
   await page.click('#spring-play');
   await page.click('#tab-roman');
   await page.waitForTimeout(200);
@@ -542,9 +546,9 @@ try {
   const h0 = Number(await spring('hits'));
   const fb = await springBox.boundingBox();
   await page.mouse.click(fb.x + fb.width * 0.5, fb.y + fb.height * 0.5);
-  await page.waitForTimeout(800);
+  await page.waitForTimeout(500);
   check(Number(await spring('hits')) === h0 + 1, 'a click hits a body');
-  check(!calmShot.equals(await springBox.screenshot()), 'the hit sends out a ripple (the picture changes)');
+  check((await disp()) > 0.05 && !calmShot.equals(await springBox.screenshot()), `the hit moves the bodies (data-max-disp ${await spring('maxDisp')}) and the picture changes`);
   await page.keyboard.press('Enter');
   await page.waitForTimeout(300);
   check(Number(await spring('hits')) === h0 + 2, 'Enter on the field hits the body under the cursor');
@@ -552,6 +556,30 @@ try {
   check((await page.textContent('#spring-play')) === 'Play', 'Space on the field pauses');
   await page.keyboard.press('Space');
   check((await page.textContent('#spring-play')) === 'Pause', 'Space again plays');
+  // Grab: press on a body, drag it two spacings, hold, let go.
+  await page.click('#spring-reset');
+  await page.click('[data-spring-tool=grab]');
+  await centreField();
+  const gb = await springBox.boundingBox();
+  const gs = gb.width / 48;
+  await page.mouse.move(gb.x + gb.width * 0.5, gb.y + gb.height * 0.5);
+  await page.mouse.down();
+  await page.mouse.move(gb.x + gb.width * 0.5 + 2 * gs, gb.y + gb.height * 0.5 - gs, { steps: 6 });
+  await page.waitForTimeout(800);
+  check((await spring('grabbed')) === 'true' && Number(await spring('grabs')) >= 1, 'Grab holds a body');
+  check((await disp()) > 1, `the grabbed body follows the pointer (data-max-disp ${await spring('maxDisp')})`);
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  check((await spring('grabbed')) === 'false', 'letting go releases it');
+  // Enter with Grab plucks the body under the cursor.
+  await page.click('#spring-reset');
+  await page.waitForTimeout(100);
+  await page.focus('#spring-field-box .spring-overlay');
+  const gk = Number(await spring('grabs'));
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(150);
+  check(Number(await spring('grabs')) === gk + 1 && (await disp()) > 0.2, `Enter with Grab plucks a body (data-max-disp ${await spring('maxDisp')})`);
+  await page.click('[data-spring-tool=hit]');
   check((await spring('clamped')) === '0', 'the Empty preset has no clamps');
   await page.click('[data-spring-tool=clamp]');
   await page.click('[data-spring-brush="3"]');
@@ -563,24 +591,61 @@ try {
   await page.mouse.up();
   await page.waitForTimeout(300);
   const clamped = Number(await spring('clamped'));
-  check(clamped > 100, `a clamp stroke clamps bodies (data-clamped ${clamped})`);
+  check(clamped > 40, `a clamp stroke clamps bodies (data-clamped ${clamped})`);
   await page.click('#spring-unclamp-all');
   await page.waitForTimeout(300);
   check((await spring('clamped')) === '0', 'Unclamp all frees them');
   await page.click('[data-spring-tool=hit]');
   await page.click('[data-spring-preset=slit]');
   await page.waitForTimeout(300);
-  check((await spring('clamped')) === '119' && (await page.getAttribute('[data-spring-preset=slit]', 'aria-pressed')) === 'true', 'Single slit: a wall of 128 bodies with a 9-body gap');
+  check((await spring('clamped')) === '39' && (await page.getAttribute('[data-spring-preset=slit]', 'aria-pressed')) === 'true', 'Single slit: a wall of 48 bodies with a 9-body gap');
   await page.click('[data-spring-preset=double]');
   await page.waitForTimeout(300);
-  check((await spring('clamped')) === '114', 'Double slit: two 7-body gaps');
+  check((await spring('clamped')) === '36', 'Double slit: two 6-body gaps');
+  const hp = Number(await spring('hits'));
+  await page.click('#spring-pulse');
+  await page.click('#spring-shake');
+  await page.waitForTimeout(200);
+  check(Number(await spring('hits')) === hp + 2, 'Push wave and Shake wave each send a wave');
+  await page.click('#spring-reset');
+  await page.click('#spring-shake');
+  await page.waitForTimeout(200);
+  check((await disp()) > 0.1, `the shake wave moves the bodies (data-max-disp ${await spring('maxDisp')})`);
+  await page.click('#spring-reset');
+  await page.click('#spring-pulse');
+  await page.waitForTimeout(200);
+  check((await disp()) > 0.1, `the push wave moves the bodies (data-max-disp ${await spring('maxDisp')})`);
+  await page.evaluate(() => {
+    const r = document.getElementById('spring-rest');
+    r.value = '0';
+    r.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  check((await spring('rest')) === '0.00' && /as fast/.test(await page.textContent('#spring-rest-note')), 'the rest length goes to 0 (one wave speed)');
+  await page.evaluate(() => {
+    const r = document.getElementById('spring-rest');
+    r.value = '0.5';
+    r.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  check((await spring('rest')) === '0.50' && /0\.71/.test(await page.textContent('#spring-rest-note')), 'and back to 0.5 (sideways waves at 0.71 of the speed)');
   await page.click('[data-spring-edges=fixed]');
   await page.waitForTimeout(300);
-  check((await spring('edges')) === 'fixed' && (await page.getAttribute('[data-spring-edges=fixed]', 'aria-pressed')) === 'true', 'Edges: Fixed');
+  check(
+    (await spring('edges')) === 'fixed' && (await page.getAttribute('[data-spring-edges=fixed]', 'aria-pressed')) === 'true' && /fixed frame/.test(await page.textContent('#spring-level-note')),
+    'Edges: Fixed (and the level note says so)',
+  );
   await page.click('[data-spring-edges=absorbing]');
+  await page.click('[data-spring-level=lots]');
+  await page.waitForTimeout(500);
+  check((await spring('grid')) === '96x96' && (await spring('clamped')) === String(96 - 20), 'Lots keeps the preset on a 96 × 96 field');
+  await page.click('#spring-reset');
+  await centreField();
+  const lb = await springBox.boundingBox();
+  await page.mouse.click(lb.x + lb.width * 0.75, lb.y + lb.height * 0.5);
+  await page.waitForTimeout(300);
+  check((await disp()) > 0.15, `a hit on Lots moves its bodies (data-max-disp ${await spring('maxDisp')})`);
   await page.click('[data-spring-level=few]');
   await page.waitForTimeout(500);
-  check((await spring('grid')) === '32x32' && (await spring('clamped')) === String(32 - 10), 'Few keeps the preset on a 32 × 32 field');
+  check((await spring('grid')) === '24x24' && (await spring('clamped')) === String(24 - 8), 'Few keeps the preset on a 24 × 24 field');
   const springHelp = page.locator('#panel-springs .help-btn');
   for (let i = 0; i < (await springHelp.count()); i++) {
     const b = springHelp.nth(i);
@@ -599,6 +664,41 @@ try {
     await p6.goto(`http://localhost:4179/${hash}`);
     check((await p6.isVisible('#panel-springs')) && (await p6.isVisible('#spring-canvas')), `loading ${hash} opens the Springs tab`);
     await p6.close();
+  }
+  // Reduced motion: the tab opens paused, and a grab still moves the grabbed body.
+  {
+    const p7 = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
+    p7.on('pageerror', (e) => errors.push(e.message));
+    p7.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text());
+    });
+    await p7.goto('http://localhost:4179/#springs');
+    await p7.waitForTimeout(400);
+    const sp7 = (k) => p7.evaluate((key) => document.getElementById('spring-stage').dataset[key], k);
+    check((await p7.textContent('#spring-play')) === 'Play', 'with reduced motion the Springs tab opens paused');
+    await p7.click('#spring-reset');
+    await p7.click('[data-spring-tool=grab]');
+    await p7.evaluate(() => document.getElementById('spring-field-box').scrollIntoView({ block: 'center' }));
+    const b7 = await p7.locator('#spring-field-box').boundingBox();
+    const s7 = b7.width / 48;
+    const steps7 = await sp7('steps');
+    await p7.mouse.move(b7.x + b7.width * 0.5, b7.y + b7.height * 0.5);
+    await p7.mouse.down();
+    await p7.mouse.move(b7.x + b7.width * 0.5 + 2 * s7, b7.y + b7.height * 0.5, { steps: 4 });
+    await p7.waitForTimeout(200);
+    check(Number(await sp7('maxDisp')) > 1 && (await sp7('steps')) === steps7, `paused, a grabbed body still follows the pointer (data-max-disp ${await sp7('maxDisp')})`);
+    await p7.mouse.up();
+    await p7.close();
+  }
+  // A narrow screen opens on Few.
+  {
+    const p8 = await browser.newPage({ viewport: { width: 400, height: 800 } });
+    p8.on('pageerror', (e) => errors.push(e.message));
+    await p8.goto('http://localhost:4179/#springs');
+    await p8.waitForTimeout(400);
+    const g8 = await p8.evaluate(() => document.getElementById('spring-stage').dataset.grid);
+    check(g8 === '24x24', `a narrow page opens the Springs tab on Few (data-grid ${g8})`);
+    await p8.close();
   }
 
   // ---------------------------------------------------------------- Article tab

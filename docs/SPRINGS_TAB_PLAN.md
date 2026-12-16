@@ -1,5 +1,13 @@
 # Plan: "Springs" tab (mass-spring lattice)
 
+> **Change of direction (after M1).** The owner looked at the M1 tab, where each body held one
+> displacement out of the screen and showed it only as colour, and said it was not what they
+> wanted: they wanted to see the bodies wobble, as a spring simulation. Asked how, they chose motion
+> **in the plane of the grid** (seen from above, like their sketch), with real springs. The tab now
+> simulates 2D positions with the exact spring force on the CPU and draws every body and spring
+> where it is; see [SPRINGS_TAB_SPEC.md](SPRINGS_TAB_SPEC.md). The rest of this plan is kept as
+> written, for the record: its GPU scalar lattice, levels and image mode no longer describe the tab.
+
 ## 1. Short answer
 
 - **Feasible with good performance:** yes, on WebGL2. Each step is the same kind of work as the existing Diffraction tank. That tank already runs about 0.5M nodes at 3–13 steps per frame (its actual rate, not the 24-step cap). A real-GPU measurement is still missing: every WebGL number below comes from SwiftShader (software rendering). The CPU is fine up to 256² but not beyond.

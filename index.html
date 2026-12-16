@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>How the iPhone 18 Pro camera is similar to the Roman Space Telescope</title>
-  <meta name="claude:search" content="An interactive explainer of diffraction spikes in seven tabs. Article: a blog post on why the Roman Space Telescope's stars and an iPhone 18 Pro photo of the sun both have 12 spikes, with the simulations in line. Telescopes: drag struts around a mirror and watch a star's spikes build up photon by photon. Camera: close a phone or lens iris and see its star change. Diffraction: a ripple tank where waves pass slits, edges and circles, with a screen graph of the light. One strut: a 3D walkthrough of how a single strut spreads starlight into a fan that becomes a spike. Roman model: NASA's 3D model of the Roman Space Telescope, with parts to hide and its struts compared with the Telescopes tab. Springs: a field of bodies joined by springs; hit one and watch a ripple spread, clamp bodies into walls and slits, and switch the edges between absorbing and fixed." />
+  <meta name="claude:search" content="An interactive explainer of diffraction spikes in seven tabs. Article: a blog post on why the Roman Space Telescope's stars and an iPhone 18 Pro photo of the sun both have 12 spikes, with the simulations in line. Telescopes: drag struts around a mirror and watch a star's spikes build up photon by photon. Camera: close a phone or lens iris and see its star change. Diffraction: a ripple tank where waves pass slits, edges and circles, with a screen graph of the light. One strut: a 3D walkthrough of how a single strut spreads starlight into a fan that becomes a spike. Roman model: NASA's 3D model of the Roman Space Telescope, with parts to hide and its struts compared with the Telescopes tab. Springs: a net of bodies joined by springs, moving in the plane; hit or grab one and watch the bodies wobble as squeezing and sideways waves spread at different speeds, clamp bodies into walls and slits, and switch the edges between absorbing and fixed." />
   <meta name="description" content="An interactive explainer of how a telescope's spider vanes and mirror shape, and a camera's iris, produce diffraction spikes, with a ripple tank showing how waves diffract around obstructions." />
   <link rel="stylesheet" href="/src/app/styles.css" />
   <script>
@@ -961,11 +961,19 @@
     <section class="intro">
       <h1>How does a wave move through a medium?</h1>
       <p>
-        Below is a field of bodies, each joined to its four neighbours by springs. A body only feels
-        its neighbours: when they sit higher than it, the springs pull it up, and the further it is
-        from their average height the harder they pull. That one rule is the wave equation. Hit a
-        body and it pulls its neighbours along, they pull theirs, and a ring spreads out across the
-        field at a steady speed, though nothing in the rule mentions rings.
+        Below is a net of bodies, each joined to its four neighbours by springs, seen from above. The
+        outer frame can’t move, and it holds every spring stretched. A body only feels its own
+        springs: squeeze it toward one neighbour and that spring pushes back, pull it aside and the
+        stretched springs pull it back toward the middle. Hit a body and it shoves its neighbours,
+        they shove theirs, and a ring of squeezed springs spreads out across the net at a steady
+        speed, though nothing in the rule mentions rings. Grab a body, pull, and let go: it wobbles,
+        and so does everything around it.
+      </p>
+      <p>
+        Springs that are stretched far past their own length pull the same way whichever way you
+        move a body, and every wave travels at one speed. Shorten that stretch (raise the springs’
+        rest length) and the net resists sideways shaking less than squeezing: the squeezing wave
+        runs ahead and the sideways wave lags behind it, two waves from one hit, as in an earthquake.
       </p>
       <p>
         Clamp bodies in place to build walls and slits: a clamped body can’t move, so the waves
@@ -977,27 +985,59 @@
     </section>
 
     <section class="card wave-controls spring-controls" id="spring-controls" aria-labelledby="spring-controls-title">
-      <h2 id="spring-controls-title" class="vh">Bodies, clamps, edges and playback</h2>
+      <h2 id="spring-controls-title" class="vh">Bodies, springs, clamps, edges and playback</h2>
       <div class="control-group">
         <div class="group-head">
           <h3 id="spring-levels-title">Bodies</h3>
-          <button type="button" class="help-btn" aria-expanded="false" aria-controls="spring-level-help" aria-label="About the number of bodies">?</button>
+          <button type="button" class="help-btn" aria-expanded="false" aria-controls="spring-level-help" aria-label="About the bodies and springs">?</button>
         </div>
         <div class="help" id="spring-level-help" hidden>
           <p>
-            <strong>Few</strong> draws every body as a disc and every spring as a bar: the disc’s
-            colour is how far it is pushed up (orange) or down (blue), and a spring darkens as it
-            stretches. <strong>Many</strong> and <strong>Lots</strong> have too many bodies to draw
-            one by one, so they show the same colours as an image.
+            Every body is drawn where it is, and every spring between the two bodies it joins. A
+            body turns <strong>pink</strong> the faster it moves. A spring turns
+            <strong>orange</strong> when it is squeezed shorter than at rest, <strong>blue</strong>
+            when it is stretched longer, and it gains contrast (darker, or lighter in the dark theme)
+            when it is turned sideways, which is how a sideways wave shows.
           </p>
           <p>
-            Waves much shorter than about 10 bodies don’t move like waves in a smooth medium: they
-            travel slower, and the rings turn squarish. That is the lattice showing through. A
-            ring on Few is only a few bodies across, so it trails ripples; on Lots it is smooth.
+            Waves much shorter than about 6 bodies don’t move like waves in a smooth material: they
+            travel slower, and trail ripples. That is the net showing through. On Few a ring is only
+            a few bodies across; on Lots it is smoother, but the bodies are small and close together,
+            so the waves show more in the springs’ colours than in the bodies’ motion. A narrow
+            screen opens on Few.
           </p>
           <p id="spring-level-note"></p>
         </div>
         <div class="btn-group" id="spring-levels" role="group" aria-labelledby="spring-levels-title"></div>
+      </div>
+      <div class="control-group">
+        <div class="group-head">
+          <h3 id="spring-rest-title">Springs</h3>
+          <button type="button" class="help-btn" aria-expanded="false" aria-controls="spring-rest-help" aria-label="About the spring rest length">?</button>
+        </div>
+        <div class="help" id="spring-rest-help" hidden>
+          <p>
+            The length a spring would have if nothing pulled on it, as a fraction of the spacing
+            between bodies. The frame holds every spring at the full spacing, so the net is always
+            under tension.
+          </p>
+          <p>
+            At <strong>0</strong> (springs that would shrink to nothing) the force of a spring is
+            just the gap between its ends, so each body accelerates toward the average position of
+            its four neighbours: the wave equation, in both directions, and every wave travels at
+            one speed. Above 0, a spring still resists squeezing as hard as before, but resists
+            being turned sideways only by its tension, which is smaller. So squeezing (compression)
+            waves travel at the full speed and sideways (shear) waves at √(1 − rest length) of it:
+            0.71 at the default 0.5, 0.32 at 0.9. (Along the diagonals, with no springs there, both
+            kinds travel at the same in-between speed.)
+          </p>
+        </div>
+        <div class="f-control">
+          <label for="spring-rest">Rest length</label>
+          <input type="range" id="spring-rest" min="0" max="0.9" step="0.05" value="0.5" />
+          <output id="spring-rest-value" for="spring-rest"></output>
+        </div>
+        <p class="wave-selected" id="spring-rest-note"></p>
       </div>
       <div class="control-group">
         <div class="group-head">
@@ -1006,20 +1046,23 @@
         </div>
         <div class="help" id="spring-tool-help" hidden>
           <p>
-            <strong>Hit</strong>: click a body to give it and the bodies around it a sharp push
-            (up in the middle, down around it, adding up to nothing, so the field is left flat once
-            the ring has gone). <strong>Clamp</strong> and <strong>Unclamp</strong>: drag to pin
-            bodies in place or free them, with a brush 1, 3 or 7 bodies wide. A line of clamped
-            bodies is a wall that reflects every wave, turned upside down.
+            <strong>Hit</strong>: click a body to shove it and the bodies around it outward, away
+            from it, all at once (adding up to no push overall). That squeezes the springs around
+            them: a ring. <strong>Grab</strong>: press on a body and drag it (up to three spacings);
+            let go and it springs back, wobbling. <strong>Clamp</strong> and
+            <strong>Unclamp</strong>: drag to pin bodies in place or free them, with a brush 1, 3 or
+            7 bodies wide. A line of clamped bodies is a wall that reflects every wave.
           </p>
           <p>
             Changing the clamps stops every body first, so the field is calm again. With the field
-            focused, the arrow keys move a cursor (Shift: further), Enter uses the tool there, and
-            Space pauses or plays.
+            focused, the arrow keys move a cursor (Shift: further), Enter uses the tool there (with
+            Grab, it pulls the body aside and lets go), and Space pauses or plays. While paused, a
+            grabbed body still follows the pointer, and its neighbours wait for Play.
           </p>
         </div>
         <div class="btn-group" role="group" aria-labelledby="spring-tools-title">
           <button type="button" class="btn" data-spring-tool="hit" aria-pressed="true">Hit</button>
+          <button type="button" class="btn" data-spring-tool="grab" aria-pressed="false">Grab</button>
           <button type="button" class="btn" data-spring-tool="clamp" aria-pressed="false">Clamp</button>
           <button type="button" class="btn" data-spring-tool="unclamp" aria-pressed="false">Unclamp</button>
         </div>
@@ -1038,14 +1081,17 @@
         <div class="help" id="spring-preset-help" hidden>
           <p id="spring-preset-note"></p>
           <p>
-            <strong>Send a wave</strong> gives a whole column of bodies near the left edge a push,
-            which sends a straight wave each way: the one going left leaves through the edge.
+            <strong>Push wave</strong> shoves a whole column of bodies near the left edge to the
+            right: a straight squeezing wave that runs right. <strong>Shake wave</strong> moves the
+            column sideways (up) instead: a straight sideways wave, slower unless the rest length is
+            0. Send one of each and watch the push pull ahead.
           </p>
         </div>
         <div class="btn-group" id="spring-presets" role="group" aria-labelledby="spring-presets-title"></div>
         <p class="wave-edited" id="spring-edited" hidden></p>
         <div class="btn-group spring-pulse-row">
-          <button type="button" class="btn" id="spring-pulse">Send a wave</button>
+          <button type="button" class="btn" id="spring-pulse">Push wave</button>
+          <button type="button" class="btn" id="spring-shake">Shake wave</button>
         </div>
       </div>
       <div class="control-group">
@@ -1055,12 +1101,13 @@
         </div>
         <div class="help" id="spring-edges-help" hidden>
           <p>
-            The outer edge is held still, and a still edge reflects every wave that reaches it, just
-            as a clamped wall does. <strong>Absorbing</strong> hides a border of bodies outside the
-            field whose motion is damped more and more toward the edge (a “perfectly matched
-            layer”), so the waves die away in it before they reach the edge and almost nothing
-            (well under 0.1% of a ring’s height) comes back. <strong>Fixed</strong> holds the bodies just
-            outside the field still instead, so the waves come back from the edge you see.
+            The outer frame is held still, and a still edge reflects every wave that reaches it,
+            just as a clamped wall does. <strong>Absorbing</strong> hides a border of bodies outside
+            the field whose motion is damped more and more toward the frame, with a correction that
+            stops the damping itself from reflecting (a “perfectly matched layer”), so the waves die
+            away in it and very little (about 1–3% of a wave) comes back. <strong>Fixed</strong>
+            holds every body outside the field still instead, so the waves come back from the edge
+            you see.
           </p>
         </div>
         <div class="btn-group" role="group" aria-labelledby="spring-edges-title">
@@ -1085,7 +1132,7 @@
       </div>
     </section>
 
-    <section class="spring-views" id="spring-views" aria-label="Field of bodies and springs">
+    <section class="spring-views" id="spring-views" aria-label="Net of bodies and springs">
       <div class="spring-stage" id="spring-stage">
         <div class="spring-field-box" id="spring-field-box">
           <canvas id="spring-canvas" class="wave-canvas"></canvas>
@@ -1095,8 +1142,10 @@
       </div>
       <p class="wave-unsupported" id="spring-unsupported" role="alert" hidden></p>
       <div class="wave-legend spring-legend">
-        <span><i class="chip crest"></i>Pushed up</span>
-        <span><i class="chip trough"></i>Pushed down</span>
+        <span><i class="chip fast"></i>Moving fast</span>
+        <span><i class="bar squeezed"></i>Squeezed</span>
+        <span><i class="bar stretched"></i>Stretched</span>
+        <span><i class="bar tilted"></i>Turned sideways</span>
         <span><i class="chip clamped"></i>Clamped</span>
       </div>
     </section>
@@ -1196,11 +1245,11 @@
       NASA’s endorsement.
     </p>
     <p id="footer-springs" hidden>
-      Each body moves only up and down (out of the screen), and its springs pull it toward the
-      average height of its four neighbours: the wave equation on a square lattice, stepped on the
-      GPU (a leapfrog scheme, as on the Diffraction tab). The field is 32, 128 or 512 bodies across,
-      inside a hidden absorbing border 16 bodies deep and an immovable frame. Colours show each
-      body’s height on a fixed scale, so rings fade as they spread.
+      Each body moves in the plane of the screen, pulled by four springs with the exact force of a
+      spring, k·(length − rest length) along it; the frame holds them all stretched to the spacing.
+      The net is stepped on the CPU (velocity Verlet) and drawn with WebGL2. The field is 24, 48 or
+      96 bodies across, inside a hidden absorbing border 24 bodies deep (a perfectly matched layer)
+      and an immovable frame. Colours use fixed scales, so rings fade as they spread.
     </p>
     <p id="footer-telescope">
       The aperture is drawn as seen from the star: x right, y up, angles counter-clockwise from the

@@ -8,13 +8,13 @@
  * diagonal line of clamped bodies has no gap a 4-neighbour lattice can leak
  * through.
  */
-import { PML, gridSize } from './scheme';
+import { BORDER, gridSize } from './scheme';
 
 export type PresetId = 'empty' | 'slit' | 'double';
 export const PRESET_IDS: PresetId[] = ['empty', 'slit', 'double'];
 export const PRESET_LABELS: Record<PresetId, string> = { empty: 'Empty', slit: 'Single slit', double: 'Double slit' };
 
-export type Tool = 'hit' | 'clamp' | 'unclamp';
+export type Tool = 'hit' | 'grab' | 'clamp' | 'unclamp';
 export const BRUSHES = [1, 3, 7] as const;
 export type Brush = (typeof BRUSHES)[number];
 
@@ -26,15 +26,19 @@ export interface Stroke {
 }
 
 /** Where the preset walls stand, as a fraction of the width. */
-export const WALL_X = 0.3;
-/** Where a preset's straight pulse starts, as a fraction of the width. */
-export const SOURCE_X = 0.08;
+const WALL_X = 0.4;
 
-/** Slit sizes in nodes for a field n bodies wide: gap, and the double slit's gap and centre spacing. */
+/**
+ * Where a straight pulse starts: column 3σ in from the left edge (a pulse is
+ * cut off 3σ either side of its centre, and only the visible field is set).
+ */
+export const sourceCol = (sigma: number) => Math.ceil(3 * sigma);
+
+/** Slit sizes in bodies for a field n bodies wide: gap, and the double slit's gap and centre spacing. */
 export function slitSizes(n: number): { gap: number; dGap: number; dSep: number } {
-  if (n <= 32) return { gap: 7, dGap: 5, dSep: 12 };
-  if (n <= 128) return { gap: 9, dGap: 7, dSep: 26 };
-  return { gap: 24, dGap: 16, dSep: 80 };
+  if (n <= 32) return { gap: 6, dGap: 4, dSep: 10 };
+  if (n <= 64) return { gap: 9, dGap: 6, dSep: 18 };
+  return { gap: 14, dGap: 10, dSep: 34 };
 }
 
 /** Column of a normalised x on a field n wide. */
@@ -130,14 +134,14 @@ export function countClamped(mask: Uint8Array): number {
 }
 
 /**
- * The whole simulated grid's mask (255 = clamped, read as 1.0 from an R8
- * texture), gridSize(n) per side, row-major from the bottom: the immovable
- * frame, with Edges: Fixed also the ring just outside the visible field, and
+ * The whole simulated grid's mask (255 = clamped), gridSize(n) per side, row-major from the bottom: the immovable
+ * frame, with Edges: Fixed also every body outside the visible field, and
  * the visible clamps `vis` (n × n). A clamp touching the field's edge runs on
  * through the hidden border to the frame, so a wall drawn to the edge seals
- * it: no wave sneaks round its end through the border.
+ * it: no wave sneaks round its end through the border. (The net adds the
+ * frame and the Fixed clamps itself, too; see SpringNet.setMask.)
  */
-export function gridMask(vis: Uint8Array, n: number, fixed: boolean, pml = PML): Uint8Array {
+export function gridMask(vis: Uint8Array, n: number, fixed: boolean, pml = BORDER): Uint8Array {
   const nx = gridSize(n, pml);
   const lo = pml + 1;
   const m = new Uint8Array(nx * nx);
@@ -147,7 +151,8 @@ export function gridMask(vis: Uint8Array, n: number, fixed: boolean, pml = PML):
     }
   };
   ring(0, nx - 1);
-  if (fixed) ring(lo - 1, lo + n);
+  // Edges: Fixed clamps every body outside the visible field (the absorbing layer is cut off).
+  if (fixed) for (let j = 0; j < nx; j++) for (let i = 0; i < nx; i++) if (i < lo || j < lo || i >= lo + n || j >= lo + n) m[j * nx + i] = 255;
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) if (vis[j * n + i]) m[(j + lo) * nx + i + lo] = 255;
   for (let k = 0; k < n; k++) {
     for (let d = 1; d < lo; d++) {

@@ -1,7 +1,7 @@
 /**
  * Pointer and keyboard input over the Springs field. A transparent, focusable
- * layer over the canvas turns clicks into hits and drags into clamp strokes,
- * and draws the keyboard cursor; the tab owns the state.
+ * layer over the canvas turns clicks into hits, drags into grabs or clamp
+ * strokes, and draws the keyboard cursor; the tab owns the state.
  *
  * Coordinates: normalised (x right, y up, both 0..1 across the visible field)
  * and node indices (i, j) from the bottom-left, n per side.
@@ -11,6 +11,12 @@ import type { Tool } from './clamps';
 export interface LatticeViewCallbacks {
   /** Hit visible body (i, j). */
   onHit: (i: number, j: number) => void;
+  /** Grab visible body (i, j); then the pointer moves to normalised (x, y); then it lets go. */
+  onGrabStart: (i: number, j: number) => void;
+  onGrabMove: (x: number, y: number) => void;
+  onGrabEnd: () => void;
+  /** Enter with Grab: pluck visible body (i, j) (pull it aside and let go). */
+  onPluck: (i: number, j: number) => void;
   /** A clamp or unclamp stroke starts, continues or ends, at normalised (x, y). */
   onStrokeStart: (x: number, y: number) => void;
   onStrokeMove: (x: number, y: number) => void;
@@ -28,8 +34,9 @@ export class LatticeView {
   /** Keyboard cursor, in node indices. */
   private ci = 0;
   private cj = 0;
-  /** The pointer drawing the current stroke (other pointers are ignored until it lifts), or null. */
+  /** The pointer drawing the current stroke or holding a body (other pointers are ignored until it lifts), or null. */
   private strokePointer: number | null = null;
+  private grabbing = false;
   /** Focus came from a click: show the cursor only once a key is pressed. */
   private pointerFocus = false;
   private lastN = 0;
@@ -42,7 +49,7 @@ export class LatticeView {
     el.setAttribute('aria-roledescription', 'field of bodies');
     el.setAttribute(
       'aria-label',
-      'Field of bodies joined by springs. Click a body to hit it, or drag with Clamp or Unclamp chosen. Arrow keys move the cursor, Enter uses the tool there, Space pauses or plays.',
+      'Field of bodies joined by springs. Click a body to hit it, drag one with Grab chosen, or drag with Clamp or Unclamp chosen. Arrow keys move the cursor, Enter uses the tool there (with Grab, it plucks the body), Space pauses or plays.',
     );
     this.cursor = document.createElement('div');
     this.cursor.className = 'spring-cursor';
@@ -90,11 +97,16 @@ export class LatticeView {
     });
   }
 
-  private norm(e: PointerEvent): [number, number] {
+  /** The pointer in normalised coordinates, not clamped to the field (a grab can pull a body out past the edge). */
+  private raw(e: PointerEvent): [number, number] {
     const r = this.element.getBoundingClientRect();
-    const x = Math.min(Math.max((e.clientX - r.left) / r.width, 0), 0.99999);
-    const y = Math.min(Math.max(1 - (e.clientY - r.top) / r.height, 0), 0.99999);
-    return [x, y];
+    return [(e.clientX - r.left) / r.width, 1 - (e.clientY - r.top) / r.height];
+  }
+
+  /** The same, clamped to the field. */
+  private norm(e: PointerEvent): [number, number] {
+    const [x, y] = this.raw(e);
+    return [Math.min(Math.max(x, 0), 0.99999), Math.min(Math.max(y, 0), 0.99999)];
   }
 
   private node([x, y]: [number, number]): [number, number] {
@@ -111,17 +123,27 @@ export class LatticeView {
     const p = this.norm(e);
     [this.ci, this.cj] = this.node(p);
     this.placeCursor();
-    if (this.cb.tool() === 'hit') {
+    const tool = this.cb.tool();
+    if (tool === 'hit') {
       this.cb.onHit(this.ci, this.cj);
       return;
     }
     this.strokePointer = e.pointerId;
     this.element.setPointerCapture(e.pointerId);
-    this.cb.onStrokeStart(p[0], p[1]);
+    this.grabbing = tool === 'grab';
+    if (this.grabbing) {
+      this.cb.onGrabStart(this.ci, this.cj);
+      this.cb.onGrabMove(p[0], p[1]);
+    } else this.cb.onStrokeStart(p[0], p[1]);
   }
 
   private onMove(e: PointerEvent): void {
     if (e.pointerId !== this.strokePointer) return;
+    if (this.grabbing) {
+      const [x, y] = this.raw(e);
+      this.cb.onGrabMove(x, y);
+      return;
+    }
     const p = this.norm(e);
     [this.ci, this.cj] = this.node(p);
     this.placeCursor();
@@ -132,7 +154,10 @@ export class LatticeView {
     if (e.pointerId !== this.strokePointer) return;
     this.strokePointer = null;
     if (this.element.hasPointerCapture(e.pointerId)) this.element.releasePointerCapture(e.pointerId);
-    this.cb.onStrokeEnd();
+    if (this.grabbing) {
+      this.grabbing = false;
+      this.cb.onGrabEnd();
+    } else this.cb.onStrokeEnd();
   }
 
   private onKey(e: KeyboardEvent): void {
@@ -158,7 +183,9 @@ export class LatticeView {
         this.showCursor(true);
         const x = (this.ci + 0.5) / n;
         const y = (this.cj + 0.5) / n;
-        if (this.cb.tool() === 'hit') this.cb.onHit(this.ci, this.cj);
+        const tool = this.cb.tool();
+        if (tool === 'hit') this.cb.onHit(this.ci, this.cj);
+        else if (tool === 'grab') this.cb.onPluck(this.ci, this.cj);
         else {
           this.cb.onStrokeStart(x, y);
           this.cb.onStrokeEnd();

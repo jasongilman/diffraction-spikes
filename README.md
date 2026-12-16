@@ -7,8 +7,8 @@ iris of the iPhone 18 Pro's main camera, or a lens iris of 3 to 12 straight or c
 [Camera](#camera)), **Diffraction** (a ripple tank of waves meeting obstructions; see
 [Diffraction](#diffraction)), **One strut** (a 3D walkthrough of a single strut; see
 [One strut](#one-strut)), **Roman model** (NASA's 3D model of the Roman Space Telescope; see
-[Roman model](#roman-model)) and **Springs** (a field of bodies joined by springs, where a hit
-spreads as a ring; see [Springs](#springs)). The tab is kept in the URL (`#telescope`, `#camera`,
+[Roman model](#roman-model)) and **Springs** (a net of bodies joined by springs, moving in the
+plane: hit or grab one and watch the net wobble; see [Springs](#springs)). The tab is kept in the URL (`#telescope`, `#camera`,
 `#diffraction`, `#strut`, `#roman`, `#springs`; no hash opens the article).
 
 **Live page:** https://jasongilman.github.io/diffraction-spikes/
@@ -215,41 +215,45 @@ changing either.
 
 ### Springs
 
-The last tab is the mechanism behind the Diffraction tab: a square field of bodies, each joined to
-its four neighbours by springs, so each one accelerates toward the average height of its
-neighbours. That rule is the wave equation, and a hit spreads out as a ring though no body knows
-about rings. Clamped bodies make walls and slits. The spec is in
-[docs/SPRINGS_TAB_SPEC.md](docs/SPRINGS_TAB_SPEC.md) (the plan it was built from:
+The last tab is the mechanism behind the Diffraction tab: a net of bodies seen from above, each
+joined to its four neighbours by real springs, the outermost ones fixed to an immovable frame that
+holds every spring stretched. The bodies move in the plane, and every body and spring is drawn
+where it is, so you see them wobble: hit a body and a ring of squeezed springs spreads out, though
+no body knows about rings; grab one, pull and let go. With the springs' rest length above zero,
+squeezing waves outrun sideways ones. Clamped bodies make walls and slits. The spec is in
+[docs/SPRINGS_TAB_SPEC.md](docs/SPRINGS_TAB_SPEC.md) (the plan it grew from:
 [docs/SPRINGS_TAB_PLAN.md](docs/SPRINGS_TAB_PLAN.md)). `#lattice` also opens it.
 
-- **Controls:** **Bodies**: **Few** (32 × 32, drawn as discs joined by spring bars), **Many**
-  (128 × 128) and **Lots** (512 × 512, the default; both drawn as an image). **Tool**: **Hit**
-  (click a body: a zero-mean "Mexican hat" kick, so the field is left flat behind the ring),
-  **Clamp** and **Unclamp** (drag, with a brush 1, 3 or 7 bodies wide), and **Unclamp all**.
-  Changing the clamps calms the field (every body stops; the clamps stay). **Preset**: **Empty**,
-  **Single slit** and **Double slit** (a wall of clamped bodies with one or two gaps); a preset
-  sends a straight wave in from the left, and **Send a wave** sends another. **Edges**:
-  **Absorbing** (the default) or **Fixed**, which reflects every wave back off the edge you see.
-  **Playback**: Pause/Play, Step (while paused, a hit also moves on one Step so it shows),
-  **Calm** (stop every body) and Speed (×0.25 to ×4; at ×1 a ring takes about 4 s from the centre
-  to the edge). On the focused field the arrow keys move a cursor (Shift: an eighth of the field),
-  Enter uses the tool there and Space pauses or plays.
-- **Colours:** each body's height on a fixed scale: orange up, blue down, clamped bodies solid.
-  On Few the springs darken as they stretch.
+- **Controls:** **Bodies**: **Few** (24 × 24), **Many** (48 × 48, the default) and **Lots**
+  (96 × 96; a narrow screen opens on Few). **Springs**: the rest length, 0 to 0.9 of the spacing (default 0.5). **Tool**:
+  **Hit** (click a body: an outward kick with no net push, a compression ring), **Grab** (drag a
+  body up to 3 spacings, let go and it wobbles back), **Clamp** and **Unclamp** (drag, with a
+  brush 1, 3 or 7 bodies wide), and **Unclamp all**. Changing the clamps calms the field.
+  **Preset**: **Empty**, **Single slit** and **Double slit** (a wall of clamped bodies with one or
+  two gaps); a preset sends a straight push wave in from the left, and **Push wave** and **Shake
+  wave** send a squeezing or a sideways one. **Edges**: **Absorbing** (the default) or **Fixed**,
+  which reflects every wave back off the edge you see. **Playback**: Pause/Play, Step, **Calm**
+  (every body back on its grid point) and Speed (×0.25 to ×4; at ×1 a ring takes about 4 s from
+  the centre to the edge). On the focused field the arrow keys move a cursor, Enter uses the tool
+  there (Grab: a pluck) and Space pauses or plays.
+- **Colours:** a body turns pink the faster it moves; a spring turns orange when squeezed, blue
+  when stretched, and gains contrast (darker; lighter in the dark theme) when turned sideways (how
+  a shear wave shows). Fixed scales.
 
-**The model** (`src/lattice/`): unit masses, unit springs, c = 1 body per time unit. It is the same
-staggered leapfrog as the Diffraction tank (body velocities at the nodes, spring stretches between
-them), plus the displacement, integrated with the velocity from before each step's update (with the
-updated one, each hit would leave a permanent dent). It runs on the GPU in WebGL2 float textures
-(three passes a step), drawn from the same context with no readback; a CPU copy
-(`src/lattice/stepper.ts`) runs the tests. The outer edge is an immovable frame, but behind a hidden
-16-body split-field PML (σ up to 1.2, cubic profile), which sends back under 1e-9 of a ring's
-energy; a clamp that touches the edge runs on through the PML to the frame, so a wall drawn to the
-edge seals it. A clamped body is a hard reflector (R = −1) and lets nothing through; a body clamped
-while it moves (Edges switched to Fixed mid-ring) is put at rest at height 0. Time steps:
-0.05 on Few, 0.25 on Many, 0.5 on Lots (stable below 0.707), so each level takes about one step or
-more per frame. Lots drops to Many if the animation runs below 45 frames per second (unless you
-chose Lots yourself).
+**The model** (`src/lattice/`): unit masses, springs of stiffness 1 and rest length L0, spacing 1,
+with the exact force k·(|d| − L0)·d/|d|. At L0 = 0 the force is linear and each body accelerates
+toward the average position of its neighbours: the wave equation for x and y, one speed (1 body
+per time unit). For L0 > 0, compression waves travel at 1 and shear waves at √(1 − L0) along the
+rows and columns (no diagonal springs, so the rings are not round). It runs on the CPU
+(`src/lattice/net.ts`, leapfrog / velocity Verlet, about 0.9 ms a step on Lots in Node and 1.4 ms
+in Chromium; a frame stops stepping after 7 ms) and is drawn with
+WebGL2 (instanced discs and spring bars). The frame sits behind a hidden 24-body perfectly matched
+layer (the second-order PML of Grote & Sim for each displacement component, linearised springs,
+trapezoidal in time), which sends back under 1% of a compression ring, under 1% of the waves from a
+released grab and 2.6% at worst of a full-size straight shake wave at the default rest length (up
+to 2% at rest length 0.9; measured over the whole field against a reference net too big to
+reflect); with Edges: Fixed every body outside the field is clamped instead; a clamp that touches the edge runs on
+through the layer to the frame, so a wall drawn to the edge seals it.
 
 ### Exposure and display
 
