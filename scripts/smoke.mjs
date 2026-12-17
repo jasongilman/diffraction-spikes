@@ -373,8 +373,8 @@ try {
   await page.click('#wave-boundary');
   await page.waitForTimeout(100);
   check(
-    (await page.getAttribute('#wave-boundary', 'aria-pressed')) === 'true' && (await wave('boundary')) === 'true' && (await page.isVisible('#wave-boundary-note')) && (await pixels()) !== f0,
-    'Boundary wave only redraws the field without the geometric wave',
+    (await page.getAttribute('#wave-boundary', 'aria-pressed')) === 'true' && (await wave('boundary')) === 'true' && !(await page.isVisible('#wave-boundary-help')) && (await pixels()) !== f0,
+    'Boundary wave only redraws the field without the geometric wave, and shows no extra text',
   );
   await page.click('#wave-boundary');
   check((await page.getAttribute('#wave-boundary', 'aria-pressed')) === 'false' && !(await page.isVisible('#wave-mode')), 'Boundary wave only toggles back to the total field');

@@ -768,7 +768,6 @@ export class DiffractionTab {
     sp.setAttribute('aria-valuetext', `speed ${st.slice(1)} times`);
 
     $('wave-boundary').setAttribute('aria-pressed', String(this.boundary));
-    $('wave-boundary-note').hidden = !this.boundary;
     $('wave-mode').hidden = !this.boundary;
     $('wave-log').setAttribute('aria-pressed', String(this.log));
     $('wave-ref').setAttribute('aria-pressed', String(this.showRef));
