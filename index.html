@@ -678,6 +678,21 @@
           <button type="button" class="btn" id="wave-step">Step</button>
           <button type="button" class="btn" id="wave-restart">Restart</button>
         </div>
+        <div class="wave-mode-row">
+          <div class="btn-group" role="group" aria-label="Field">
+            <button type="button" class="btn" id="wave-boundary" aria-pressed="false">Boundary wave only</button>
+          </div>
+          <button type="button" class="help-btn" aria-expanded="false" aria-controls="wave-boundary-help" aria-label="About the boundary wave">?</button>
+        </div>
+        <div class="help" id="wave-boundary-help" hidden>
+          <p>
+            <strong>Boundary wave only</strong> shows the boundary diffraction wave: the total field
+            minus the geometric wave (the plane wave wherever a straight ray from the left gets
+            through, and nothing in the shadow). What is left spreads out from the obstructions’
+            edges. It jumps at the shadow’s edge, where it makes up for the geometric wave switching
+            off.
+          </p>
+        </div>
         <div class="f-control">
           <label for="wave-speed">Speed</label>
           <input type="range" id="wave-speed" min="0" max="200" step="1" />
@@ -693,6 +708,7 @@
             <canvas id="wave-canvas" class="wave-canvas"></canvas>
             <span class="wave-source overlay-text" aria-hidden="true">waves →</span>
             <span id="wave-status" class="wave-status overlay-text"></span>
+            <span id="wave-mode" class="wave-mode overlay-text" hidden>boundary wave = total − geometric</span>
           </div>
           <div class="wave-strip-box">
             <canvas id="wave-strip" class="wave-strip" width="1" height="1" role="img" aria-label="The screen, lit by the waves that reach it"></canvas>

@@ -139,6 +139,27 @@ export function coverage(signedDistance: number): number {
 }
 
 /**
+ * The geometric shadow of an obstruction mask (nx × ny, row-major from the
+ * bottom): for each cell, how much of the incident wave a ray from the left
+ * edge has lost on its way there, the largest coverage met along its row so
+ * far. 0 where the geometric (ray-optics) wave arrives whole, 1 in the shadow
+ * and inside the obstructions. The geometric wave is incident · (1 − shadow);
+ * the boundary diffraction wave is what is left of the total field without it.
+ */
+export function geometricShadow(mask: Float32Array, nx: number, ny: number, out?: Float32Array): Float32Array {
+  const sh = out && out.length === nx * ny ? out : new Float32Array(nx * ny);
+  for (let j = 0; j < ny; j++) {
+    let m = 0;
+    for (let i = 0; i < nx; i++) {
+      const k = j * nx + i;
+      if (mask[k] > m) m = mask[k];
+      sh[k] = m;
+    }
+  }
+  return sh;
+}
+
+/**
  * The incident plane wave over time: a list of components, so that a change
  * of wavelength fades the old wave out behind a front that sweeps in from the
  * left while the new one fades in. Shared by the GPU and CPU simulations.

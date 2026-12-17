@@ -7,11 +7,18 @@
  * split for the PML), b = vx at (i+½, j), a = vy at (i, j+½). Each step is a
  * velocity pass and a pressure pass. The screen's intensity is accumulated in
  * a 1-row texture (one texel per visible row) and read back once a period.
+ *
+ * The display can show the total field or the boundary diffraction wave: the
+ * total minus the geometric wave, which is the incident wave wherever a ray
+ * from the left reaches unobstructed and nothing in the geometric shadow
+ * (scheme.ts, geometricShadow). Since the scattered field is total minus
+ * incident, the boundary wave is scattered + incident · shadow.
  */
 import {
   COURANT,
   IncidentWave,
   MAX_COMPONENTS,
+  geometricShadow,
   OBSTACLE_SIGMA,
   PML_CELLS,
   PML_POWER,
@@ -135,6 +142,8 @@ void main() {
 const DISPLAY = HEADER + COMMON + /* glsl */ `
 uniform sampler2D uState;
 uniform sampler2D uMask;
+uniform sampler2D uShadow;
+uniform bool uBoundary;  // show the boundary diffraction wave instead of the total field
 uniform vec2 uCanvas;    // canvas size in pixels
 uniform vec2 uVisible;   // visible field in cells
 uniform vec3 uZero;
@@ -152,6 +161,10 @@ float maskAt(ivec2 c) {
   c = clamp(c, ivec2(0), uN - 1);
   return texelFetch(uMask, c, 0).r;
 }
+float shadowAt(ivec2 c) {
+  c = clamp(c, ivec2(0), uN - 1);
+  return texelFetch(uShadow, c, 0).r;
+}
 void main() {
   vec2 cell = gl_FragCoord.xy / uCanvas * uVisible + P;   // continuous, cell centres at i + 0.5
   vec2 f = cell - 0.5;
@@ -159,7 +172,13 @@ void main() {
   vec2 t = f - vec2(i0);
   float s = mix(mix(scat(i0), scat(i0 + ivec2(1, 0)), t.x), mix(scat(i0 + ivec2(0, 1)), scat(i0 + ivec2(1, 1)), t.x), t.y);
   float m = mix(mix(maskAt(i0), maskAt(i0 + ivec2(1, 0)), t.x), mix(maskAt(i0 + ivec2(0, 1)), maskAt(i0 + ivec2(1, 1)), t.x), t.y);
-  float p = incident(cell.x) + s;
+  float p;
+  if (uBoundary) {
+    float sh = mix(mix(shadowAt(i0), shadowAt(i0 + ivec2(1, 0)), t.x), mix(shadowAt(i0 + ivec2(0, 1)), shadowAt(i0 + ivec2(1, 1)), t.x), t.y);
+    p = s + incident(cell.x) * sh;
+  } else {
+    p = incident(cell.x) + s;
+  }
   float v = clamp(p / uScale, -1.0, 1.0);
   vec3 col = v >= 0.0 ? mix(uZero, uCrest, v) : mix(uZero, uTrough, -v);
   col = mix(col, uObstacle, smoothstep(0.25, 0.75, m));
@@ -199,6 +218,8 @@ export class GpuTank {
   private state: Target[] = [];
   private acc: Target[] = [];
   private mask: WebGLTexture | null = null;
+  private shadow: WebGLTexture | null = null;
+  private shadowBuf = new Float32Array(0);
   private cur = 0;
   private accCur = 0;
   private readonly velocity: Program;
@@ -236,12 +257,19 @@ export class GpuTank {
       gl.deleteFramebuffer(t.fbo);
     }
     if (this.mask) gl.deleteTexture(this.mask);
+    if (this.shadow) gl.deleteTexture(this.shadow);
     this.state = [this.target(this.nx, this.ny), this.target(this.nx, this.ny)];
     this.acc = [this.target(height, 1), this.target(height, 1)];
-    this.mask = gl.createTexture()!;
-    gl.bindTexture(gl.TEXTURE_2D, this.mask);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, this.nx, this.ny, 0, gl.RED, gl.FLOAT, new Float32Array(this.nx * this.ny));
-    this.nearest();
+    const blank = () => {
+      const tex = gl.createTexture()!;
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, this.nx, this.ny, 0, gl.RED, gl.FLOAT, new Float32Array(this.nx * this.ny));
+      this.nearest();
+      return tex;
+    };
+    this.mask = blank();
+    this.shadow = blank();
+    this.shadowBuf = new Float32Array(this.nx * this.ny);
     this.readBuf = new Float32Array(height * 4);
     this.restart();
   }
@@ -267,11 +295,14 @@ export class GpuTank {
     }
   }
 
-  /** Obstruction coverage, nx × ny, row-major from the bottom. */
+  /** Obstruction coverage, nx × ny, row-major from the bottom (also sets the geometric shadow). */
   setMask(mask: Float32Array): void {
     const gl = this.gl;
     gl.bindTexture(gl.TEXTURE_2D, this.mask);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, this.nx, this.ny, gl.RED, gl.FLOAT, mask);
+    geometricShadow(mask, this.nx, this.ny, this.shadowBuf);
+    gl.bindTexture(gl.TEXTURE_2D, this.shadow);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, this.nx, this.ny, gl.RED, gl.FLOAT, this.shadowBuf);
   }
 
   /** One full time step. */
@@ -337,8 +368,11 @@ export class GpuTank {
     }
   }
 
-  /** Draw the visible field to the default framebuffer (the canvas), w × h pixels. */
-  render(w: number, h: number, colors: FieldColors, scale: number): void {
+  /**
+   * Draw the visible field to the default framebuffer (the canvas), w × h
+   * pixels: the total field, or with `boundary` the boundary diffraction wave.
+   */
+  render(w: number, h: number, colors: FieldColors, scale: number, boundary = false): void {
     const gl = this.gl;
     const p = this.display;
     gl.bindVertexArray(this.vao);
@@ -348,6 +382,8 @@ export class GpuTank {
     this.common(p, this.incident.uniforms(this.time));
     this.bindTex(p, 'uState', 0, this.state[this.cur].tex);
     this.bindTex(p, 'uMask', 1, this.mask!);
+    this.bindTex(p, 'uShadow', 2, this.shadow!);
+    gl.uniform1i(this.u(p, 'uBoundary'), boundary ? 1 : 0);
     gl.uniform2f(this.u(p, 'uCanvas'), w, h);
     gl.uniform2f(this.u(p, 'uVisible'), this.width, this.height);
     gl.uniform3fv(this.u(p, 'uZero'), colors.zero);
