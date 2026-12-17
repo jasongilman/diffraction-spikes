@@ -30,8 +30,9 @@
 // paused moving the bodies (data-max-disp) and the picture, the steps freezing on another tab and
 // resuming on return, a click hitting (the bodies move), Enter and Space on the field, Grab (a body
 // follows the pointer, and lets go), a clamp stroke changing data-clamped, Unclamp all, the slit
-// presets, the push and shake waves, the spring rest length, Edges: Fixed, Lots and Few, the help
-// buttons, and loading #springs and #lattice.
+// presets, the push and shake waves, wall absorption (keyboard), continuous waves (on, wavelength,
+// shake from the keyboard, off and settling, Calm), the spring rest length, Edges: Fixed, Lots and
+// Few, the help buttons, and loading #springs and #lattice.
 // Then the Article tab (the default, with no hash): the Diffraction and One strut tabs' sections in
 // line and back in their tabs when those open, the simpler One strut controls there (Rotate and Strut
 // width from step 3), the strut-by-strut figure (Roman and Hubble, opening on one strut, Add strut:
@@ -615,11 +616,88 @@ try {
   await page.click('#spring-pulse');
   await page.waitForTimeout(200);
   check((await disp()) > 0.1, `the push wave moves the bodies (data-max-disp ${await spring('maxDisp')})`);
+  // Wall absorption: soft walls by default; the slider works from the keyboard.
+  check((await spring('absorb')) === '100' && (await page.textContent('#spring-absorb-value')) === '100%' && /soft/.test(await page.textContent('#spring-legend-clamp-text')), 'wall absorption starts at 100% (soft walls, and the legend says so)');
+  await page.focus('#spring-absorb');
+  await page.keyboard.press('Home');
+  await page.waitForFunction(() => document.getElementById('spring-stage').dataset.absorb === '0', null, { timeout: 3000 }).catch(() => {});
+  check((await spring('absorb')) === '0' && /hard/.test(await page.textContent('#spring-legend-clamp-text')) && /bounces back/.test(await page.textContent('#spring-absorb-note')), 'Home on the slider makes the walls hard (0%)');
+  await page.keyboard.press('End');
+  await page.waitForFunction(() => document.getElementById('spring-stage').dataset.absorb === '100', null, { timeout: 3000 }).catch(() => {});
+  check((await spring('absorb')) === '100', 'End makes them soft again (100%)');
+  await page.evaluate(() => {
+    const r = document.getElementById('spring-absorb');
+    r.value = '50';
+    r.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await page.waitForFunction(() => document.getElementById('spring-stage').dataset.absorb === '50', null, { timeout: 3000 }).catch(() => {});
+  check(
+    /about (4[5-9]|5[0-5])% of a straight wave/.test(await page.textContent('#spring-absorb-note')) && /part soft/.test(await page.textContent('#spring-legend-clamp-text')),
+    `at 50% about half of a wave bounces back (${await page.textContent('#spring-absorb-note')})`,
+  );
+  await page.keyboard.press('End');
+  await page.waitForFunction(() => document.getElementById('spring-stage').dataset.absorb === '100', null, { timeout: 3000 }).catch(() => {});
+  // Continuous waves: stepped while paused (headless frames are slow).
+  if ((await page.textContent('#spring-play')) === 'Pause') await page.click('#spring-play');
+  // The stage's data-* are written when the next frame draws: wait for the one asked about (up to 3 s).
+  const waitData = (key, value) =>
+    page.waitForFunction(([k, v]) => document.getElementById('spring-stage').dataset[k] === v, [key, value], { timeout: 3000 }).catch(() => {});
+  const stepMany = (k) => page.evaluate((k) => { const b = document.getElementById('spring-step'); for (let i = 0; i < k; i++) b.click(); }, k);
+  await page.click('#spring-reset');
+  check((await spring('wave')) === 'off' && (await page.getAttribute('[data-spring-cont=off]', 'aria-pressed')) === 'true', 'the continuous wave starts off');
+  await page.click('[data-spring-cont=push]');
+  await waitData('wave', 'push');
+  check((await spring('wave')) === 'push' && (await spring('driving')) === 'true' && (await page.getAttribute('[data-spring-cont=push]', 'aria-pressed')) === 'true', 'Continuous: Push switches a steady push wave on');
+  await stepMany(160);
+  await page.waitForTimeout(200);
+  check((await disp()) > 0.1, `the continuous push wave moves the bodies (data-max-disp ${await spring('maxDisp')})`);
+  await page.focus('#spring-wavelength');
+  await page.keyboard.press('ArrowRight');
+  await waitData('wavelength', '13');
+  check((await spring('wavelength')) === '13' && (await page.textContent('#spring-wavelength-value')) === '13 bodies' && /13 bodies apart/.test(await page.textContent('#spring-wave-note')), 'the Wavelength slider retunes it from the keyboard (13 bodies)');
+  await page.keyboard.press('ArrowLeft');
+  await page.focus('[data-spring-cont=shake]');
+  await page.keyboard.press('Enter');
+  await waitData('wave', 'shake');
+  check((await spring('wave')) === 'shake' && (await page.getAttribute('[data-spring-cont=shake]', 'aria-pressed')) === 'true', 'Enter on Shake switches to a continuous shake wave');
+  await page.click('[data-spring-cont=off]');
+  await waitData('wave', 'off');
+  check((await spring('wave')) === 'off' && (await spring('driving')) === 'true', 'Off ramps the wave down (still driving for a moment)');
+  await stepMany(700);
+  await page.waitForTimeout(200);
+  check((await spring('driving')) === 'false' && (await disp()) < 0.02, `switched off, the bodies settle (data-max-disp ${await spring('maxDisp')})`);
+  await page.click('[data-spring-cont=push]');
+  await stepMany(20);
+  await page.click('#spring-reset');
+  await waitData('driving', 'false');
+  check((await spring('wave')) === 'off' && (await spring('driving')) === 'false' && (await disp()) === 0, 'Calm stops the bodies and switches the continuous wave off');
+  // With a continuous wave on, a preset or a level restarts it (no pulse), and a level sets its own wavelength.
+  await page.click('[data-spring-cont=push]');
+  const hc = await spring('hits');
+  await page.click('[data-spring-preset=slit]');
+  await page.click('[data-spring-preset=double]');
+  await page.click('[data-spring-level=few]');
+  await waitData('level', 'few');
+  check(
+    (await spring('wave')) === 'push' &&
+      (await spring('driving')) === 'true' &&
+      (await spring('hits')) === hc &&
+      (await spring('wavelength')) === '8' &&
+      (await page.getAttribute('#spring-wavelength', 'max')) === '16',
+    'with a continuous wave on, a preset and a level change restart it (no pulse), at the level’s wavelength (Few: 8, of 8–16)',
+  );
+  await page.click('[data-spring-level=many]');
+  await waitData('level', 'many');
+  check((await spring('wave')) === 'push' && (await spring('wavelength')) === '12', 'and back on Many it is 12 bodies');
+  await page.click('#spring-reset');
+  await waitData('driving', 'false');
+  await page.click('#spring-play');
   await page.evaluate(() => {
     const r = document.getElementById('spring-rest');
     r.value = '0';
     r.dispatchEvent(new Event('input', { bubbles: true }));
   });
+  await waitData('rest', '0.00');
   check((await spring('rest')) === '0.00' && /as fast/.test(await page.textContent('#spring-rest-note')), 'the rest length goes to 0 (one wave speed)');
   await page.evaluate(() => {
     const r = document.getElementById('spring-rest');
@@ -683,6 +761,7 @@ try {
     await p7.waitForTimeout(400);
     const sp7 = (k) => p7.evaluate((key) => document.getElementById('spring-stage').dataset[key], k);
     check((await p7.textContent('#spring-play')) === 'Play', 'with reduced motion the Springs tab opens paused');
+    check((await sp7('wave')) === 'off' && (await sp7('driving')) === 'false', 'with reduced motion no continuous wave runs until asked');
     await p7.click('#spring-reset');
     await p7.click('[data-spring-tool=grab]');
     await p7.evaluate(() => document.getElementById('spring-field-box').scrollIntoView({ block: 'center' }));

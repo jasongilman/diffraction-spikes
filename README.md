@@ -220,7 +220,9 @@ joined to its four neighbours by real springs, the outermost ones fixed to an im
 holds every spring stretched. The bodies move in the plane, and every body and spring is drawn
 where it is, so you see them wobble: hit a body and a ring of squeezed springs spreads out, though
 no body knows about rings; grab one, pull and let go. With the springs' rest length above zero,
-squeezing waves outrun sideways ones. Clamped bodies make walls and slits. The spec is in
+squeezing waves outrun sideways ones. Clamped bodies make walls and slits, hard (they bounce the
+waves back) or soft (lined with dampers, they soak them up); a steady wave from the left through a
+slit settles into a diffraction pattern. The spec is in
 [docs/SPRINGS_TAB_SPEC.md](docs/SPRINGS_TAB_SPEC.md) (the plan it grew from:
 [docs/SPRINGS_TAB_PLAN.md](docs/SPRINGS_TAB_PLAN.md)). `#lattice` also opens it.
 
@@ -229,11 +231,22 @@ squeezing waves outrun sideways ones. Clamped bodies make walls and slits. The s
   **Hit** (click a body: an outward kick with no net push, a compression ring), **Grab** (drag a
   body up to 3 spacings, let go and it wobbles back), **Clamp** and **Unclamp** (drag, with a
   brush 1, 3 or 7 bodies wide), and **Unclamp all**. Changing the clamps calms the field.
-  **Preset**: **Empty**, **Single slit** and **Double slit** (a wall of clamped bodies with one or
-  two gaps); a preset sends a straight push wave in from the left, and **Push wave** and **Shake
-  wave** send a squeezing or a sideways one. **Edges**: **Absorbing** (the default) or **Fixed**,
+  **Walls**: **Wall absorption**, 0–100% (100% to start): at 0 a clamped wall is hard and
+  reflects everything; turned up, it stays pinned but trades the springs that hold the net to it
+  for matched dampers, like foam against concrete. The slider is evened out so that at *s*% about
+  (100 − *s*)% of a straight wave meeting a wall head-on bounces back (half at 50%); at 100% about
+  2% (4% for an 8-body continuous wave; 10–20% of a ring meeting it at a slant). **Preset**: **Empty**, **Single slit** and **Double slit** (a wall of clamped bodies with
+  one or two gaps); a preset sends a straight push wave in from the left. **Waves**: **Push wave**
+  and **Shake wave** send one squeezing or sideways wave (0.15 of a spacing); **Continuous**
+  **Off** / **Push** / **Shake** keeps the same column swinging until switched off (ramped on and
+  off over two swings), at a **Wavelength** of 8 to 16, 24 or 48 bodies (Few, Many, Lots; 8, 12, 12 when the
+  level is chosen) that holds whatever the rest length. The double slit's fringes are clearest on
+  Lots, where there is room behind the wall for the beams to separate. With Edges: Fixed nothing
+  leaves, so a continuous wave builds up into large, tangled swings (up to about 3.5 spacings); the
+  note under the Waves controls says so. **Calm** switches it off; a preset, a level change or editing the
+  clamps starts it again from nothing. **Edges**: **Absorbing** (the default) or **Fixed**,
   which reflects every wave back off the edge you see. **Playback**: Pause/Play, Step, **Calm**
-  (every body back on its grid point) and Speed (×0.25 to ×4; at ×1 a ring takes about 4 s from
+  (every body back on its grid point, and a continuous wave off) and Speed (×0.25 to ×4; at ×1 a ring takes about 4 s from
   the centre to the edge), and **Colour boost** (×1 to ×30, ×4 to start: turn it up to see the
   faint, spread-out waves). On the focused field the arrow keys move a cursor, Enter uses the tool
   there (Grab: a pluck) and Space pauses or plays.
@@ -254,7 +267,16 @@ trapezoidal in time), which sends back under 1% of a compression ring, under 1% 
 released grab and 2.6% at worst of a full-size straight shake wave at the default rest length (up
 to 2% at rest length 0.9; measured over the whole field against a reference net too big to
 reflect); with Edges: Fixed every body outside the field is clamped instead; a clamp that touches the edge runs on
-through the layer to the frame, so a wall drawn to the edge seals it.
+through the layer to the frame, so a wall drawn to the edge seals it. Soft walls are a viscous
+boundary (Lysmer & Kuhlemeyer): each spring from a free body to a wall keeps its pull at rest but
+gives the fraction *a* (the absorption) of its stiffness up to a dashpot of the net's impedance,
+√(k·m) along it and √(k·(1 − L0)) across, and that body's mass drops to 1 − a/2, the net's last
+half-cell, which takes the head-on reflection from about k/4 to about k²/16 for wavenumber k; where
+a wall crosses the hidden layer, the PML memory on its springs is matched too. Continuous waves
+come from a one-way soft source (the lattice form of a total-field / scattered-field boundary: two
+neighbouring columns pushed so their left-going waves cancel), driven at the lattice's own
+frequency for the wavelength, 2√K·sin(π/λ), with the PML's ζ·∫F dt added in the layer's rows; it
+only adds forces, so returning waves pass through it and out.
 
 ### Exposure and display
 

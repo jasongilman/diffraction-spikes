@@ -28,8 +28,13 @@
  * stepped trapezoidally: the first, simpler form grew slowly at every time
  * step. (A frequency shift α, the memory also decaying at α, is supported
  * but off: PML_ALPHA = 0, see scheme.ts.)
+ *
+ * Walls (the user's clamps) can absorb as well (absorb: matched dashpots on
+ * the springs to them and half-mass bodies beside them), and a steady
+ * straight wave can be driven from a column near the left edge (setWave: a
+ * one-way soft source).
  */
-import { BORDER, DAMP_MAX, DAMP_POWER, GRAB_MAX, GRAB_RELEASE_MAX, GRAB_TAU, PML_ALPHA, borderDepth, dampRate, gridSize, shearRatio } from './scheme';
+import { BORDER, DAMP_MAX, DAMP_POWER, GRAB_MAX, GRAB_RELEASE_MAX, GRAB_TAU, PML_ALPHA, WALL_MASS_CUT, WAVE_RAMP_PERIODS, borderDepth, dampRate, gridSize, shearRatio } from './scheme';
 
 export interface NetOptions {
   /** Absorbing layer depth, bodies (0: none; the frame sits right outside the visible field). */
@@ -43,9 +48,34 @@ export interface NetOptions {
   rest?: number;
   /** Edges: Fixed clamps every body outside the visible field. */
   fixed?: boolean;
+  /** Wall absorption, 0..1 (see SpringNet.absorb). */
+  absorb?: number;
 }
 
 export type PulseKind = 'push' | 'shake';
+
+/** A steady (continuous) straight wave: see SpringNet.setWave. */
+export interface WaveSpec {
+  kind: PulseKind;
+  /** Wavelength, in bodies (keep it ≥ about 8 so the lattice doesn't distort it). */
+  wavelength: number;
+  /** Displacement amplitude, spacings. */
+  amp: number;
+  /** Grid column of the source (the wave is launched between it and the column to its left). */
+  col: number;
+}
+
+interface Drive extends WaveSpec {
+  /** Switched on (ramping up or steady), or ramping down. */
+  on: boolean;
+  /** Ramp progress, 0..1 (the envelope is ½ − ½cos(π·ramp)). */
+  ramp: number;
+  /** The wave's phase, ∫ω dt (kept, so a change of ω doesn't jump). */
+  phase: number;
+  /** ∫ of the incident displacement at the source column and the one to its left (for the PML rows). */
+  intS: number;
+  intM: number;
+}
 
 /** Energy of a spring of length L and rest length L0: ½(L − L0)², and below L0/2 that of the held force (see forces()). */
 function springEnergy(L: number, L0: number): number {
@@ -77,9 +107,33 @@ export class SpringNet {
   private readonly zy: Float64Array;
   private readonly zxh: Float64Array;
   private readonly zyh: Float64Array;
-  /** Per-body kick factors for the current dt, trapezoidal in the damping γ = ζ1 + ζ2: v ← A·v + B·a. */
+  /** Per-body kick factors for the current dt, trapezoidal in the PML's damping γ = ζ1 + ζ2: v ← A·v + B·a. */
   private readonly kickA: Float64Array;
   private readonly kickB: Float64Array;
+  /**
+   * The bodies next to absorbing walls, whose kick is redone with their own
+   * factors (the PML's damping plus the walls' dashpots, per component, and
+   * their mass): Ax, Bx, Ay, By for each, and room to keep their velocities.
+   */
+  private wallBodies = new Int32Array(0);
+  private wallKick = new Float64Array(0);
+  private wallV = new Float64Array(0);
+  /** Nonzero where a body is a wall: clamped by the user (not the frame or Edges: Fixed). */
+  readonly wall: Uint8Array;
+  /** The walls' damping rates of each body's x and y motion (their dashpots over its mass; 0 with no absorption). */
+  private readonly wallDampX: Float64Array;
+  private readonly wallDampY: Float64Array;
+  private _absorb = 0;
+  /** Each body's mass (1; less next to an absorbing wall). */
+  readonly mass: Float64Array;
+  /** Nonzero for the bodies of the absorbing layer. */
+  private readonly inLayer: Uint8Array;
+  /**
+   * Springs from a free body to a wall, as 2·c (along x from c) or 2·c + 1 (along y from c), c the
+   * spring's left or lower end: all of them, and those in the absorbing layer (whose PML memory is matched).
+   */
+  private wallSpringsAll = new Int32Array(0);
+  private wallSprings = new Int32Array(0);
   /** Bodies in the absorbing layer (the PML terms are only worked out for these), and their columns and rows. */
   private readonly layer: Int32Array;
   private readonly layerI: Int32Array;
@@ -108,6 +162,8 @@ export class SpringNet {
   private stale = true;
   steps = 0;
   time = 0;
+  /** Steady waves running (at most one switched on; others ramping down). */
+  private drives: Drive[] = [];
   /** The grabbed body (−1: none) and the displacement it is pulled toward. */
   private grabbed = -1;
   private gx = 0;
@@ -130,6 +186,11 @@ export class SpringNet {
     this.mask = new Uint8Array(N);
     this.kickA = new Float64Array(N);
     this.kickB = new Float64Array(N);
+    this.wall = new Uint8Array(N);
+    this.wallDampX = new Float64Array(N);
+    this.wallDampY = new Float64Array(N);
+    this.mass = new Float64Array(N).fill(1);
+    this._absorb = Math.min(Math.max(opts.absorb ?? 0, 0), 1);
     this.psiHX = new Float64Array(N);
     this.psiHY = new Float64Array(N);
     this.psiVX = new Float64Array(N);
@@ -147,6 +208,8 @@ export class SpringNet {
     this.layer = Int32Array.from(layer);
     this.layerI = this.layer.map((c) => c % this.nx);
     this.layerJ = this.layer.map((c) => Math.floor(c / this.nx));
+    this.inLayer = new Uint8Array(N);
+    for (const c of this.layer) this.inLayer[c] = 1;
     this.pH = new Float64Array(this.nx);
     this.qH = new Float64Array(this.nx);
     this.pV = new Float64Array(this.nx);
@@ -165,11 +228,7 @@ export class SpringNet {
     this._dt = dt;
     const nx = this.nx;
     const h = dt / 2;
-    for (let c = 0; c < this.kickA.length; c++) {
-      const g = this.zx[c % nx] + this.zy[Math.floor(c / nx)];
-      this.kickA[c] = (1 - g * h) / (1 + g * h);
-      this.kickB[c] = dt / (1 + g * h);
-    }
+    this.updateKicks();
     for (let i = 0; i < nx; i++) {
       // The memory decays at ζ + α (ψ is only nonzero in the layer).
       const a = this.alpha;
@@ -188,6 +247,47 @@ export class SpringNet {
 
   set rest(L0: number) {
     this._rest = Math.min(Math.max(L0, 0), 0.99);
+    // The walls' sideways dashpots match the shear impedance, √(1 − L0).
+    if (this._absorb > 0) this.updateWallDamping();
+    this.stale = true;
+  }
+
+  /**
+   * Wall absorption, 0..1: how much of a wave reaching a wall (a clamp the
+   * user made, not the frame or the Edges: Fixed ring) the wall soaks up
+   * instead of reflecting. At 0 a wall is a hard pin. Above 0 the wall
+   * bodies stay pinned, so a wall still blocks every wave, but its face is
+   * lined with damped material, scaled by `a = absorb`:
+   *
+   *   - each spring from a free body to a wall keeps its pull at rest (so
+   *     the net stays in balance) but trades the fraction a of its
+   *     stiffness for a dashpot matched to the net, √(k·m) = 1 along the
+   *     spring and √(k·(1 − L0)) across it: the drag the rest of an endless
+   *     net would put on that body if the wave went on into it (a "viscous
+   *     boundary", Lysmer & Kuhlemeyer 1969);
+   *   - that body's mass drops to 1 − a/2: the bodies next to the wall are
+   *     the last half-cell of the net. With the full mass the dashpot sends
+   *     back about k/4 of a wave of wavenumber k (10% of the straight push
+   *     wave); with half, about k²/16 (2%), measured head-on for push and
+   *     shake waves alike (see the tests). Oblique waves come back more.
+   *   - where a wall runs on through the hidden border to the frame, the
+   *     PML memory on its springs is set to what a wave leaving through the
+   *     wall would have there, so the border's damping doesn't reflect off it.
+   *
+   * Dashpots and the trapezoidal kick only take energy out. (Changing a
+   * mid-run is not a damping: making the walls harder while the bodies by
+   * them are displaced gives their springs back stiffness, and so energy,
+   * up to about 10% of the field's in one jump from 1 to 0.)
+   */
+  get absorb(): number {
+    return this._absorb;
+  }
+
+  set absorb(a: number) {
+    const v = Math.min(Math.max(a, 0), 1);
+    if (v === this._absorb) return;
+    this._absorb = v;
+    this.updateWallDamping();
     this.stale = true;
   }
 
@@ -220,6 +320,8 @@ export class SpringNet {
         // so hits and pulses can't reach it and the box inside conserves energy exactly.
         const behind = fixed && (i < lo || j < lo || i >= hi || j >= hi);
         mask[c] = outer || behind || (vis !== null && vis[c] !== 0) ? 1 : 0;
+        // Walls: the user's clamps, not the frame or the ring Edges: Fixed adds.
+        this.wall[c] = mask[c] && !outer && !behind ? 1 : 0;
         if (mask[c]) {
           this.ux[c] = this.uy[c] = this.vx[c] = this.vy[c] = 0;
           if (c === this.grabbed) this.grabbed = -1;
@@ -229,14 +331,181 @@ export class SpringNet {
     // The PML memory belongs to the motion of the layer: with the layer cut off, or just switched back on
     // (at rest), there is none.
     if (fixed || was !== fixed) for (const a of [this.psiHX, this.psiHY, this.psiVX, this.psiVY]) a.fill(0);
+    this.updateWallDamping();
     this.stale = true;
+  }
+
+  /**
+   * Work out the walls' dashpots and masses for the current absorption and
+   * rest length (see absorb), and list the springs to walls in the layer.
+   */
+  private updateWallDamping(): void {
+    const { nx, wall, mask, wallDampX, wallDampY, mass } = this;
+    wallDampX.fill(0);
+    wallDampY.fill(0);
+    mass.fill(1);
+    const a = this._absorb;
+    const zs = shearRatio(this._rest);
+    const all: number[] = [];
+    if (a > 0) {
+      for (let j = 1; j < nx - 1; j++) {
+        for (let i = 1; i < nx - 1; i++) {
+          const c = j * nx + i;
+          if (mask[c]) continue;
+          for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+            if (!wall[c + di + dj * nx]) continue;
+            wallDampX[c] += a * (di ? 1 : zs);
+            wallDampY[c] += a * (di ? zs : 1);
+            mass[c] = 1 - a * WALL_MASS_CUT;
+            // The spring's code: from its left or lower end.
+            all.push(di ? 2 * (di > 0 ? c : c - 1) : 2 * (dj > 0 ? c : c - nx) + 1);
+          }
+          // Damping rates: per unit mass.
+          wallDampX[c] /= mass[c];
+          wallDampY[c] /= mass[c];
+        }
+      }
+    }
+    this.wallSpringsAll = Int32Array.from(all);
+    // The PML memory is kept on the spring's left or lower body: match it where that is in the layer.
+    this.wallSprings = this.wallSpringsAll.filter((code) => this.inLayer[code >> 1] === 1);
+    this.updateKicks();
+  }
+
+  /** The kick factors: trapezoidal in each body's damping (the PML's, and for the bodies by walls theirs too). */
+  private updateKicks(): void {
+    const { nx, kickA, kickB, wallDampX, wallDampY, mass } = this;
+    const dt = this._dt;
+    const h = dt / 2;
+    const pml = (c: number) => this.zx[c % nx] + this.zy[Math.floor(c / nx)];
+    for (let c = 0; c < kickA.length; c++) {
+      const g = pml(c);
+      kickA[c] = (1 - g * h) / (1 + g * h);
+      kickB[c] = dt / (1 + g * h);
+    }
+    const list: number[] = [];
+    for (let c = 0; c < mass.length; c++) if (mass[c] !== 1 || wallDampX[c] || wallDampY[c]) list.push(c);
+    this.wallBodies = Int32Array.from(list);
+    this.wallKick = new Float64Array(4 * list.length);
+    this.wallV = new Float64Array(2 * list.length);
+    list.forEach((c, k) => {
+      const gx = pml(c) + wallDampX[c];
+      const gy = pml(c) + wallDampY[c];
+      this.wallKick[4 * k] = (1 - gx * h) / (1 + gx * h);
+      this.wallKick[4 * k + 1] = dt / mass[c] / (1 + gx * h);
+      this.wallKick[4 * k + 2] = (1 - gy * h) / (1 + gy * h);
+      this.wallKick[4 * k + 3] = dt / mass[c] / (1 + gy * h);
+    });
   }
 
   /** Stop every body and put it back on its grid point (the clamps stay). */
   calm(): void {
     for (const a of [this.ux, this.uy, this.vx, this.vy, this.psiHX, this.psiHY, this.psiVX, this.psiVY]) a.fill(0);
     this.grabbed = -1;
+    // A steady wave that is on starts again from nothing (ramping up); one ramping down is dropped.
+    this.drives = this.drives.filter((d) => d.on);
+    for (const d of this.drives) d.ramp = d.phase = d.intS = d.intM = 0;
     this.stale = true;
+  }
+
+  /**
+   * A steady straight wave, running right across every row (the hidden
+   * border's too, so its front stays straight and the side borders absorb
+   * its ends), or null to switch it off. It ramps on and off smoothly over
+   * WAVE_RAMP_PERIODS periods. A new kind or source column ramps the old
+   * wave off while the new one ramps on; a new wavelength or amplitude
+   * retunes the running wave in place.
+   *
+   * The source is soft: it only adds forces, so waves coming back pass
+   * through it and leave through the left border. It is a one-way source
+   * (the lattice form of a total-field / scattered-field boundary): with
+   * u_inc(x, t) = A·cos(k(x − s) − φ(t)) the wave wanted from column s on,
+   * body s is pushed by K·u_inc(s − 1) and body s − 1 by −K·u_inc(s)
+   * (K the spring's stiffness for that motion: 1 for push, 1 − L0 for
+   * shake). The waves the two forces send left cancel exactly on the
+   * lattice, and right of s the net carries u_inc. φ advances at the
+   * lattice's own frequency for that wavelength, ω = 2√K·sin(π/λ), so the
+   * wavelength in bodies is what was asked whatever the rest length (the
+   * continuum's c/λ would be 2.6% off at λ = 8). In the rows of the
+   * absorbing layer the force also gets ζ2·∫force dt, as the PML's
+   * stretched equations require of a source.
+   */
+  setWave(spec: WaveSpec | null): void {
+    const cur = this.drives.find((d) => d.on);
+    if (spec && cur && cur.kind === spec.kind && cur.col === spec.col) {
+      cur.wavelength = spec.wavelength;
+      cur.amp = spec.amp;
+      return;
+    }
+    if (cur) cur.on = false;
+    if (spec) this.drives.push({ ...spec, on: true, ramp: 0, phase: 0, intS: 0, intM: 0 });
+  }
+
+  /** Stop any steady wave at once (with Calm: the bodies stop too). */
+  stopWave(): void {
+    this.drives = [];
+    this.stale = true;
+  }
+
+  /** The steady wave switched on (null: none, or only one ramping down). */
+  get wave(): WaveSpec | null {
+    const d = this.drives.find((x) => x.on);
+    return d ? { kind: d.kind, wavelength: d.wavelength, amp: d.amp, col: d.col } : null;
+  }
+
+  /** A steady wave is still driving the net (on, or ramping down). */
+  get driving(): boolean {
+    return this.drives.length > 0;
+  }
+
+  /** Spring stiffness for a steady wave's motion, and its angular frequency on the lattice. */
+  private driveK(d: Drive): number {
+    return d.kind === 'push' ? 1 : 1 - this._rest;
+  }
+
+  private driveOmega(d: Drive): number {
+    return 2 * Math.sqrt(this.driveK(d)) * Math.sin(Math.PI / d.wavelength);
+  }
+
+  /** The incident displacement at the source column (s) and the one to its left (m), now. */
+  private driveU(d: Drive): [number, number] {
+    const r = d.amp * (0.5 - 0.5 * Math.cos(Math.PI * d.ramp));
+    const k = (2 * Math.PI) / d.wavelength;
+    return [r * Math.cos(d.phase), r * Math.cos(k + d.phase)];
+  }
+
+  /** Move the steady waves on by dt (after the drift, before the forces). */
+  private advanceDrives(dt: number): void {
+    if (this.drives.length === 0) return;
+    for (const d of this.drives) {
+      const w = this.driveOmega(d);
+      const [s0, m0] = this.driveU(d);
+      d.phase += w * dt;
+      const dr = (dt * w) / (2 * Math.PI * WAVE_RAMP_PERIODS);
+      d.ramp = Math.min(Math.max(d.ramp + (d.on ? dr : -dr), 0), 1);
+      const [s1, m1] = this.driveU(d);
+      d.intS += 0.5 * dt * (s0 + s1);
+      d.intM += 0.5 * dt * (m0 + m1);
+    }
+    this.drives = this.drives.filter((d) => d.on || d.ramp > 0);
+  }
+
+  /** Add the steady waves' forces (see setWave). */
+  private driveForces(): void {
+    const { nx, mask, zy } = this;
+    const pml = !this.fixed && this.border > 0;
+    for (const d of this.drives) {
+      const a = d.kind === 'push' ? this.ax : this.ay;
+      const K = this.driveK(d);
+      const [uS, uM] = this.driveU(d);
+      for (let j = 1; j < nx - 1; j++) {
+        const c = j * nx + d.col;
+        if (mask[c] || mask[c - 1]) continue;
+        const z = pml ? zy[j] : 0;
+        a[c] += K * (uM + z * d.intM);
+        a[c - 1] -= K * (uS + z * d.intS);
+      }
+    }
   }
 
   /** Accelerations of every body from its springs (unit masses, k = 1). */
@@ -266,8 +535,54 @@ export class SpringNet {
         this.springs(row + hi, row + nx, nx, true);
       } else this.springs(row, row + nx, nx, false);
     }
+    if (this._absorb > 0) this.softenWallSprings(lin);
     if (!this.fixed && this.border > 0) this.pmlForces();
+    if (this.drives.length) this.driveForces();
     this.stale = false;
+  }
+
+  /**
+   * Springs to absorbing walls keep their pull at rest, (1 − L0) along their rest direction, and
+   * the fraction `absorb` of the rest of their force is a dashpot instead (see absorb): take that
+   * part back off the forces springs() added. (Done here, over the few such springs, rather than
+   * tested for in the loop over every spring.)
+   */
+  private softenWallSprings(lin: boolean): void {
+    const { nx, lo, n, ux, uy, ax, ay, wallSpringsAll } = this;
+    const L0 = this._rest;
+    const T = 1 - L0;
+    const a = this._absorb;
+    const inside = (c: number) => {
+      const i = c % nx;
+      const j = (c - i) / nx;
+      return i >= lo && j >= lo && i < lo + n && j < lo + n;
+    };
+    for (const code of wallSpringsAll) {
+      const c = code >> 1;
+      const ox = code & 1 ? 0 : 1;
+      const oy = 1 - ox;
+      const e = c + (ox ? 1 : nx);
+      const dx = ox + ux[e] - ux[c];
+      const dy = oy + uy[e] - uy[c];
+      let fx = dx;
+      let fy = dy;
+      if (L0 > 0) {
+        if (lin && !(inside(c) && inside(e))) {
+          fx = ox ? dx - L0 : T * dx;
+          fy = oy ? dy - L0 : T * dy;
+        } else {
+          const f = 1 - L0 / Math.max(Math.sqrt(dx * dx + dy * dy), 0.5 * L0);
+          fx *= f;
+          fy *= f;
+        }
+      }
+      const gx = a * (fx - T * ox);
+      const gy = a * (fy - T * oy);
+      ax[c] -= gx;
+      ay[c] -= gy;
+      ax[e] += gx;
+      ay[e] += gy;
+    }
   }
 
   /**
@@ -364,6 +679,27 @@ export class SpringNet {
         psiVY[c] = psiVY[c] * p + w * (uy[c + nx] - uy[c]);
       }
     }
+    if (first) return;
+    // On a spring to an absorbing wall, the memory a wave leaving through the wall would give it:
+    // ψ = ζt·Z·(u_e − u_c), ζt the layer's damping along the wall, Z the impedance of that component.
+    const a = this._absorb;
+    const zs = shearRatio(this._rest);
+    for (const code of this.wallSprings) {
+      const c = code >> 1;
+      const i = c % nx;
+      const j = (c - i) / nx;
+      if (code & 1) {
+        const e = c + nx;
+        const g = a * zx[i];
+        psiVX[c] = (1 - a) * psiVX[c] + g * zs * (ux[e] - ux[c]);
+        psiVY[c] = (1 - a) * psiVY[c] + g * (uy[e] - uy[c]);
+      } else {
+        const e = c + 1;
+        const g = a * zy[j];
+        psiHX[c] = (1 - a) * psiHX[c] + g * (ux[e] - ux[c]);
+        psiHY[c] = (1 - a) * psiHY[c] + g * zs * (uy[e] - uy[c]);
+      }
+    }
   }
 
   /**
@@ -374,18 +710,29 @@ export class SpringNet {
    * keeps the PML stable at every time step the net itself allows.
    */
   step(): void {
-    const { ux, uy, vx, vy, ax, ay, mask, kickA, kickB } = this;
+    const { ux, uy, vx, vy, ax, ay, mask, kickA, kickB, wallBodies, wallKick, wallV } = this;
     const dt = this._dt;
     const N = ux.length;
     const g = this.grabbed;
     const pml = !this.fixed && this.border > 0;
     if (this.stale) this.forces();
+    for (let k = 0; k < wallBodies.length; k++) {
+      wallV[2 * k] = vx[wallBodies[k]];
+      wallV[2 * k + 1] = vy[wallBodies[k]];
+    }
     for (let c = 0; c < N; c++) {
       if (mask[c] || c === g) continue;
       const A = kickA[c];
       const B = kickB[c];
       vx[c] = A * vx[c] + B * ax[c];
       vy[c] = A * vy[c] + B * ay[c];
+    }
+    // The bodies by absorbing walls: their own damping and mass.
+    for (let k = 0; k < wallBodies.length; k++) {
+      const c = wallBodies[k];
+      if (c === g) continue;
+      vx[c] = wallKick[4 * k] * wallV[2 * k] + wallKick[4 * k + 1] * ax[c];
+      vy[c] = wallKick[4 * k + 2] * wallV[2 * k + 1] + wallKick[4 * k + 3] * ay[c];
     }
     if (pml) this.pmlMemory(true);
     for (let c = 0; c < N; c++) {
@@ -404,9 +751,10 @@ export class SpringNet {
       vy[g] = dy / dt;
     }
     if (pml) this.pmlMemory(false);
-    this.forces();
     this.steps++;
     this.time += dt;
+    this.advanceDrives(dt);
+    this.forces();
   }
 
   /**
@@ -437,9 +785,10 @@ export class SpringNet {
         const kx = (s * (twist ? -y : x) * w) / sigma;
         const ky = (s * (twist ? x : y) * w) / sigma;
         kicked.push([c, kx, ky, w]);
-        px += kx;
-        py += ky;
-        wsum += w;
+        const m = this.mass[c];
+        px += m * kx;
+        py += m * ky;
+        wsum += m * w;
       }
     }
     if (wsum === 0) return;
@@ -537,16 +886,17 @@ export class SpringNet {
   }
 
   /**
-   * Total energy: ½Σ|v|² (v level with the positions) plus, for each spring, its energy above the
+   * Total energy: ½Σm|v|² (v level with the positions) plus, for each spring, its energy above the
    * pre-tensioned rest (½(L − L0)² − ½(1 − L0)² for a real spring).
    * Conserved with Edges: Fixed and no grab (up to the integrator's small
    * bounded wobble).
    */
   energy(): number {
-    const { nx, lo, n, ux, uy, vx, vy, mask } = this;
+    const { nx, lo, n, ux, uy, vx, vy, mask, wall, mass } = this;
     const L0 = this._rest;
     const T = 1 - L0;
     const base = springEnergy(1, L0);
+    const soft = this._absorb;
     const lin = !this.fixed && this.border > 0;
     const inside = (i: number, j: number) => i >= lo && i < lo + n && j >= lo && j < lo + n;
     // A spring from c with offset (ex, ey) to its other end, along (ox, oy) at rest.
@@ -556,13 +906,13 @@ export class SpringNet {
       if (mask[c] && mask[e]) return 0;
       const dx = ox + ux[e] - ux[c];
       const dy = oy + uy[e] - uy[c];
-      if (lin && !(inside(ci, cj) && inside(ci + ox, cj + oy))) {
-        // Linearised: ½(stretch)² + (1 − L0)·stretch + ½(1 − L0)·(sideways)².
-        const along = ox ? dx - 1 : dy - 1;
-        const across = ox ? dy : dx;
-        return 0.5 * along * along + T * along + 0.5 * T * across * across;
-      }
-      return springEnergy(Math.hypot(dx, dy), L0) - base;
+      const along = ox ? dx - 1 : dy - 1;
+      let v: number;
+      // Linearised: ½(stretch)² + (1 − L0)·stretch + ½(1 − L0)·(sideways)².
+      if (lin && !(inside(ci, cj) && inside(ci + ox, cj + oy))) v = 0.5 * along * along + T * along + 0.5 * T * (ox ? dy : dx) ** 2;
+      else v = springEnergy(Math.hypot(dx, dy), L0) - base;
+      // A spring to an absorbing wall: the pull at rest in full, the fraction `soft` of the rest is a dashpot (no energy).
+      return soft > 0 && wall[c] | wall[e] ? T * along + (1 - soft) * (v - T * along) : v;
     };
     // The velocities live half a step behind; bring them level with the positions (as velocity Verlet would).
     if (this.stale) this.forces();
@@ -570,10 +920,10 @@ export class SpringNet {
     let e = 0;
     for (let c = 0; c < ux.length; c++) {
       if (mask[c]) continue;
-      const g = c === this.grabbed ? 0 : h;
+      const g = c === this.grabbed ? 0 : h / mass[c];
       const sx = vx[c] + g * this.ax[c];
       const sy = vy[c] + g * this.ay[c];
-      e += 0.5 * (sx * sx + sy * sy);
+      e += 0.5 * mass[c] * (sx * sx + sy * sy);
     }
     for (let j = 0; j < nx; j++) {
       for (let i = 0; i < nx; i++) {
@@ -589,8 +939,8 @@ export class SpringNet {
     let px = 0;
     let py = 0;
     for (let c = 0; c < this.vx.length; c++) {
-      px += this.vx[c];
-      py += this.vy[c];
+      px += this.mass[c] * this.vx[c];
+      py += this.mass[c] * this.vy[c];
     }
     return [px, py];
   }
@@ -606,7 +956,7 @@ export class SpringNet {
         d2 = Math.max(d2, this.ux[c] ** 2 + this.uy[c] ** 2);
         const s = this.vx[c] ** 2 + this.vy[c] ** 2;
         v2 = Math.max(v2, s);
-        ke += 0.5 * s;
+        ke += 0.5 * this.mass[c] * s;
       }
     }
     return { maxDisp: Math.sqrt(d2), maxSpeed: Math.sqrt(v2), kinetic: ke };

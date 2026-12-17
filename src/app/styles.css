@@ -538,6 +538,8 @@ body {
 .spring-brush-row .label { font-size: 0.9em; }
 .spring-brush-row .btn { min-width: 2.4em; }
 .spring-pulse-row { margin-top: 10px; }
+.spring-wave-row { margin-top: 10px; }
+.spring-wave-row .label { font-size: 0.9em; }
 .spring-views { display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .spring-stage { width: min(100%, 78vh, 760px); }
 .spring-field-box {
@@ -563,6 +565,8 @@ body {
 .spring-legend .bar.stretched { background: var(--wave-trough); }
 .spring-legend .bar.tilted { background: var(--spring-taut); }
 .spring-legend .chip.clamped { background: var(--wave-obstacle); border-radius: 2px; }
+/* A soft (absorbing) wall: a pin with a lighter core, as drawn. */
+.spring-legend .chip.clamped.soft { background: var(--spring-rim); box-shadow: inset 0 0 0 3px var(--wave-obstacle); }
 
 /* ---- one strut tab */
 .swatch-text { font-weight: 600; padding: 0 4px; border-radius: 4px; }

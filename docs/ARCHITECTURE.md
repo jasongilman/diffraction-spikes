@@ -768,18 +768,31 @@ and y up.
 The physics in a comment (exact spring force, pre-tension, L0 = 0 as the wave equation, c_P = 1
 and c_S = √(1 − L0)). `STABLE_DT` (1/√2) and `MAX_DT` (0.35); `BORDER` (24), `DAMP_MAX` (0.8),
 `DAMP_POWER` (2), `PML_ALPHA` (0: off, see the comment); `REST_DEFAULT` (0.5), `REST_MAX` (0.9); `GRAB_MAX` (3),
-`GRAB_TAU`, `GRAB_RELEASE_MAX`; `LEVELS` (`few` 24², dt 0.025; `many` 48², dt 0.05, the default;
-`lots` 96², dt 0.15; each with its hit width σ, hit speed and pulse size), `LEVEL_IDS`,
+`GRAB_TAU`, `GRAB_RELEASE_MAX`; `WALL_MASS_CUT` (0.5: the mass taken off bodies next to a fully
+absorbing wall), `ABSORB_DEFAULT` (1: the tab's starting Wall absorption control), `WALL_REFLECTION`
+(measured head-on reflection against absorption a, relative to a hard wall), `wallReflection(a)`
+(interpolated from it) and `absorbFromControl(s)` (the slider, 0..1, to a, so that 1 − 0.977·s comes
+back), `WAVE_RAMP_PERIODS` (2);
+`LEVELS` (`few` 24², dt 0.025; `many` 48², dt 0.05, the default;
+`lots` 96², dt 0.15; each with its hit width σ, hit speed, pulse size (0.15, also the continuous
+wave's amplitude) and continuous wavelength range 8–16, 8–24, 8–48 bodies, starting at 8, 12, 12), `LEVEL_IDS`,
 `DEFAULT_LEVEL`; `gridSize(n)`, `dampRate(d)`, `borderDepth(i, nx)`, `shearRatio(L0)`.
 
 ### `lattice/net.ts`
-`SpringNet(n, {border, dampMax, dampPower, pmlAlpha, dt, rest, fixed})`: Float64Arrays `ux`, `uy`,
-`vx`, `vy` (velocities half a step behind) and `mask`. `step()` (leapfrog: kick, drift; the PML's
-damping and memory trapezoidal), `hit(gi, gj, amp, σ, twist?)` (outward or sideways kick, zero net
-momentum), `pulse(gi, amp, σ, 'push' | 'shake')` (a straight pulse running right, with the PML
-memory of the layer rows set to match), `grab(c)` / `drag(dx, dy)` / `release()` / `snapGrabbed()` (while paused) / `pluck(c, dx,
+`SpringNet(n, {border, dampMax, dampPower, pmlAlpha, dt, rest, fixed, absorb})`: Float64Arrays `ux`, `uy`,
+`vx`, `vy` (velocities half a step behind), `mass` (1, less next to a soft wall), and `mask` and
+`wall` (the user's clamps: not the frame or the Edges: Fixed ring). `step()` (leapfrog: kick, drift; the PML's
+damping, the walls' dashpots and the PML memory trapezoidal; per-component kick factors), `hit(gi, gj, amp, σ, twist?)` (outward or sideways kick, zero net
+momentum, mass-weighted), `pulse(gi, amp, σ, 'push' | 'shake')` (a straight pulse running right, with the PML
+memory of the layer rows set to match), `absorb` (0..1, setter: wall absorption; springs to walls
+keep their pull at rest and trade that fraction of their stiffness for dashpots matched to the net,
+bodies next to walls lose `WALL_MASS_CUT`·absorb of their mass, and walls crossing the layer get
+matched PML memory on their springs), `setWave({kind, wavelength, amp, col} | null)` (a steady
+one-way straight wave from column `col`, ramped on and off; a new kind ramps the old one off),
+`stopWave()`, `wave` (the one switched on) and `driving` (any still ramping), `grab(c)` / `drag(dx, dy)` / `release()` / `snapGrabbed()` (while paused) / `pluck(c, dx,
 dy)`, `setMask(gridMask | null, fixed)` (adds the frame and, with Fixed, clamps every body outside
-the visible field and clears the PML memory; puts clamped bodies at rest), `calm()`, `rest` and `dt` setters,
+the visible field and clears the PML memory; puts clamped bodies at rest; marks the walls), `calm()` (also
+restarts a steady wave that is on from nothing), `rest` and `dt` setters,
 `energy()`, `momentum()`, `visibleStats()` (largest displacement and speed, kinetic energy),
 `at(i, j)`. Springs of the visible field are the real nonlinear ones; those with an end in the
 layer are linearised so the PML (Grote & Sim, per displacement component) is exact there.
@@ -788,7 +801,8 @@ layer are linearised so the PML (Grote & Sim, per displacement component) is exa
 `unsupportedReason(gl)` and `NetDraw(gl)`: `draw(net, w, h, colors)` packs the visible bodies and
 the ring around them into an RGBA32F texture (x, y, speed, clamped) and draws every spring as an
 instanced bar between its bodies' positions (coloured by squeeze/stretch and tilt) and every body
-as an instanced disc (coloured by speed; square pins for clamps). Module constants `SPEED_SCALE`,
+as an instanced disc (coloured by speed; square pins for clamps, a wall's with a rim-coloured core
+as strong as its absorption). Module constants `SPEED_SCALE`,
 `STRETCH_SCALE`, `TILT_SCALE`, `BODY_RADIUS`.
 
 ### `lattice/clamps.ts`
@@ -810,14 +824,17 @@ cursor (Shift: n/8), Enter uses the tool there (Grab: `onPluck`), Space `onToggl
 
 ### `app/springsTab.ts`
 `SpringsTab({reducedMotion})` with `setShown(bool)` and `readTheme()`. Owns the level, rest
-length, tool, brush, preset, strokes, edges, playback, the `SpringNet` (rebuilt on a level change)
+length, tool, brush, preset, strokes, edges, the Wall absorption control (the net gets `absorbFromControl` of it), the continuous wave (off, push or
+shake, and its wavelength, set to the level's starting value on a level change), playback, the `SpringNet` (rebuilt on a level change, the continuous wave carried over)
 and the `NetDraw` (created on the first `setShown(true)`, rebuilt after a WebGL context loss and
 restore). Gives the net its clamps (`gridMask`) before any kick or step. Editing the clamps calms
 the field; a preset clears the strokes, calms and sends a push wave; a level change sends a wave
-(a preset's) or hits the centre (Empty); a field under 600 px wide opens on Few. Steps per second:
+(a preset's) or hits the centre (Empty); with a continuous wave on, those restart it from nothing
+instead of sending anything, and Calm switches it off; a field under 600 px wide opens on Few. Steps per second:
 speed · n/2 / 4 s / dt, at most 12 a frame and at most 7 ms of stepping a frame. While paused a
 grabbed body is put straight on the pointer. Writes `data-steps`, `data-grid`, `data-level`, `data-clamped`, `data-hits`, `data-grabs`,
-`data-grabbed`, `data-edges`, `data-rest`, `data-max-disp` and `data-kinetic` on `#spring-stage`
+`data-grabbed`, `data-edges`, `data-rest`, `data-absorb` (percent), `data-wave` (off, push, shake),
+`data-wavelength`, `data-driving`, `data-max-disp` and `data-kinetic` on `#spring-stage`
 for the smoke test.
 
 ## Build

@@ -4,11 +4,11 @@
  * between the displaced positions of its two bodies, coloured by how much it
  * is squeezed or stretched from the pre-tensioned rest length (1 spacing) and
  * darkened as it tilts away from its rest direction (shear). Clamped bodies
- * are square pins.
+ * are square pins; a wall's pins get a lighter core the more it absorbs.
  *
  * The net is simulated on the CPU (net.ts); each frame the visible bodies and
  * the ring just outside them (the springs to the edge need it) are packed
- * into one small RGBA32F texture, x, y, speed and clamped, which instanced
+ * into one small RGBA32F texture, x, y, speed and clamped (1 wall, 2 frame), which instanced
  * quads read. WebGL2 rather than Canvas2D: 96 × 96 discs and 18,000 springs a
  * frame is one upload and two draw calls here, against tens of thousands of
  * path operations.
@@ -87,13 +87,17 @@ uniform vec3 uRim;
 uniform vec3 uObstacle;
 uniform float uSpeedScale;
 uniform float uPx;
+uniform float uAbsorb;
 in vec2 vLocal;
 flat in float vSpeed;
 flat in float vClamped;
 out vec4 o;
 void main() {
   if (vClamped > 0.5) {
-    o = vec4(uObstacle, 1.0);
+    // A wall: a solid square when hard, with a core in the rim colour as its absorption goes up (a frame
+    // pin, vClamped 2, stays solid).
+    float core = vClamped < 1.5 && max(abs(vLocal.x), abs(vLocal.y)) < 0.5 ? uAbsorb : 0.0;
+    o = vec4(mix(uObstacle, uRim, core), 1.0);
     return;
   }
   float r = length(vLocal);
@@ -213,7 +217,7 @@ export class NetDraw {
         d[k] = a + 0.5 + ux[c];
         d[k + 1] = b + 0.5 + uy[c];
         d[k + 2] = Math.hypot(vx[c], vy[c]);
-        d[k + 3] = mask[c] ? 1 : 0;
+        d[k + 3] = mask[c] ? (net.wall[c] ? 1 : 2) : 0;
         k += 4;
       }
     }
@@ -263,6 +267,7 @@ export class NetDraw {
     gl.uniform3fv(this.loc(b, 'uRim'), colors.rim);
     gl.uniform3fv(this.loc(b, 'uObstacle'), colors.obstacle);
     gl.uniform1f(this.loc(b, 'uSpeedScale'), SPEED_SCALE / boost);
+    gl.uniform1f(this.loc(b, 'uAbsorb'), net.absorb);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n * n);
     gl.disable(gl.BLEND);
   }

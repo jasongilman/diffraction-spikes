@@ -3,18 +3,32 @@
  * plane of the screen. Each body is pulled by its four springs; the outer
  * frame holds the net stretched. Hit a body and a ring of squeezed springs
  * spreads out; grab one and pull, and let go; push a whole column for a
- * straight wave. With the springs' rest length above zero, squeezing waves
- * (compression) outrun sideways ones (shear). Bodies can be clamped (walls,
- * slits); the outer edge absorbs the waves (a hidden PML in front of an
- * immovable frame) or, with Edges: Fixed, reflects them.
+ * straight wave, once or continuously. With the springs' rest length above
+ * zero, squeezing waves (compression) outrun sideways ones (shear). Bodies
+ * can be clamped (walls, slits), hard or lined with matched dampers that
+ * soak the waves up (Wall absorption); the outer edge absorbs the waves (a
+ * hidden PML in front of an immovable frame) or, with Edges: Fixed,
+ * reflects them.
  *
  * The net is stepped on the CPU (lattice/net.ts) and drawn with WebGL2
  * (lattice/latticeDraw.ts). The tab owns its state and its animation loop;
  * the page (main.ts) tells it when it is shown and when the theme changes.
  */
 import { NetDraw, unsupportedReason, type NetColors } from '../lattice/latticeDraw';
-import { SpringNet, type PulseKind } from '../lattice/net';
-import { BORDER, DEFAULT_LEVEL, LEVELS, LEVEL_IDS, REST_DEFAULT, REST_MAX, shearRatio, type LevelId } from '../lattice/scheme';
+import { SpringNet, type PulseKind, type WaveSpec } from '../lattice/net';
+import {
+  ABSORB_DEFAULT,
+  BORDER,
+  DEFAULT_LEVEL,
+  LEVELS,
+  LEVEL_IDS,
+  REST_DEFAULT,
+  REST_MAX,
+  absorbFromControl,
+  shearRatio,
+  wallReflection,
+  type LevelId,
+} from '../lattice/scheme';
 import {
   BRUSHES,
   PRESET_IDS,
@@ -50,10 +64,12 @@ const PLUCK: [number, number] = [0.8, 0.4];
 
 const PRESET_NOTES: Record<PresetId, string> = {
   empty: 'No clamps: hit or grab a body anywhere, or send a straight wave in from the left.',
-  slit: 'A wall of clamped bodies with one gap. A straight wave comes in from the left; the part that gets through the gap spreads out behind it as a ring, as if the gap were a new source (Huygens’ principle). The wall reflects the rest.',
+  slit: 'A wall of clamped bodies with one gap. A straight wave comes in from the left; the part that gets through the gap spreads out behind it as a ring, as if the gap were a new source (Huygens’ principle). The wall stops the rest: a hard wall bounces it back, a soft one soaks it up (Walls).',
   double:
-    'A wall with two gaps. Each gap sends out its own ring; where the two rings overlap they add up in some directions and cancel in others. With a steady wave instead of one pulse, that is the double-slit pattern of the Diffraction tab.',
+    'A wall with two gaps. Each gap sends out its own ring; where the two rings overlap they add up in some directions and cancel in others. Switch on a continuous wave and it settles into the double-slit pattern of the Diffraction tab: clearest on Lots, where there is room behind the wall for the beams to separate.',
 };
+
+type Cont = 'off' | PulseKind;
 
 const TOOL_HINTS: Record<Tool, string> = {
   hit: 'Click a body to hit it',
@@ -66,6 +82,12 @@ function $<T extends HTMLElement = HTMLElement>(id: string): T {
   const e = document.getElementById(id);
   if (!e) throw new Error(`missing #${id}`);
   return e as T;
+}
+
+/** Set an element's text only if it changed (so a live region isn't re-announced for nothing). */
+function setText(id: string, text: string): void {
+  const e = $(id);
+  if (e.textContent !== text) e.textContent = text;
 }
 
 const logPos = (v: number, min: number, max: number) => Math.round((Math.log(v / min) / Math.log(max / min)) * SLIDER_MAX);
@@ -91,6 +113,11 @@ export class SpringsTab {
   private paused: boolean;
   private speed = 1;
   private boost = BOOST.start;
+  /** The Wall absorption control, 0..1 (the net's absorption is absorbFromControl of it). */
+  private absorb = ABSORB_DEFAULT;
+  /** The continuous wave: off, push or shake, and its wavelength (bodies). */
+  private cont: Cont = 'off';
+  private wavelength = LEVELS[DEFAULT_LEVEL].wavelength.start;
   private hits = 0;
   private grabs = 0;
   /** The visible field's clamps (n × n), kept in step with the strokes. */
@@ -166,6 +193,7 @@ export class SpringsTab {
       const w = this.box.clientWidth;
       if (w > 0 && w < NARROW_FIELD_PX && this.levelId === DEFAULT_LEVEL) {
         this.levelId = 'few';
+        this.wavelength = this.level.wavelength.start;
         this.net = this.makeNet();
         this.rebuildMask();
         this.view.refresh();
@@ -208,7 +236,24 @@ export class SpringsTab {
   }
 
   private makeNet(): SpringNet {
-    return new SpringNet(this.level.n, { dt: this.level.dt, rest: this.rest, fixed: this.fixed });
+    const net = new SpringNet(this.level.n, { dt: this.level.dt, rest: this.rest, fixed: this.fixed, absorb: absorbFromControl(this.absorb) });
+    // The source column is the straight pulses' (sourceCol), so the same on a new net.
+    if (this.cont !== 'off') net.setWave(this.waveSpec(net, this.cont));
+    return net;
+  }
+
+  /** The continuous wave of the given kind for net N, from the pulses' column. */
+  private waveSpec(N: SpringNet, kind: PulseKind): WaveSpec {
+    return { kind, wavelength: this.wavelength, amp: this.level.pulseAmp, col: N.lo + sourceCol(this.level.sigma) };
+  }
+
+  /** Switch the continuous wave (it ramps on and off over two periods). */
+  private setCont(c: Cont): void {
+    this.cont = c;
+    this.syncMask();
+    this.net.setWave(c === 'off' ? null : this.waveSpec(this.net, c));
+    this.renderControls();
+    this.schedule();
   }
 
   private initDraw(): void {
@@ -227,7 +272,7 @@ export class SpringsTab {
       msg.hidden = false;
       this.stage.hidden = true;
       for (const b of document.querySelectorAll<HTMLButtonElement>('#spring-controls button:not(.help-btn)')) b.disabled = true;
-      for (const id of ['spring-speed', 'spring-rest', 'spring-boost']) $<HTMLInputElement>(id).disabled = true;
+      for (const id of ['spring-speed', 'spring-rest', 'spring-boost', 'spring-absorb', 'spring-wavelength']) $<HTMLInputElement>(id).disabled = true;
     }
   }
 
@@ -261,6 +306,8 @@ export class SpringsTab {
     if (id === this.levelId) return;
     this.levelId = id;
     this.stepCarry = 0;
+    // Each level has its own wavelength range; the slider goes to the new level's starting value.
+    this.wavelength = this.level.wavelength.start;
     this.net = this.makeNet();
     this.rebuildMask();
     this.syncMask();
@@ -270,8 +317,9 @@ export class SpringsTab {
     this.schedule();
   }
 
-  /** Something to watch on a calm field: the preset's straight wave, or a hit in the middle. */
+  /** Something to watch on a calm field: the continuous wave if it is on, else the preset's straight wave, or a hit in the middle. */
   private start(): void {
+    if (this.cont !== 'off') return;
     if (this.preset === 'empty') {
       const c = Math.floor(this.level.n / 2);
       this.hit(c, c);
@@ -352,8 +400,14 @@ export class SpringsTab {
     this.schedule();
   }
 
-  private calm(): void {
+  /** Stop every body; with `stopWave` (the Calm button) switch the continuous wave off too, else it starts again from nothing. */
+  private calm(stopWave = false): void {
     this.net.calm();
+    if (stopWave && this.cont !== 'off') {
+      this.net.stopWave();
+      this.cont = 'off';
+      this.renderControls();
+    }
     this.dirty.field = true;
     this.schedule();
   }
@@ -492,6 +546,10 @@ export class SpringsTab {
     st.grabbed = String(N.grabbedBody >= 0);
     st.edges = this.fixed ? 'fixed' : 'absorbing';
     st.rest = this.rest.toFixed(2);
+    st.absorb = String(Math.round(this.absorb * 100));
+    st.wave = N.wave ? N.wave.kind : 'off';
+    st.wavelength = String(this.wavelength);
+    st.driving = String(N.driving);
     st.maxDisp = v.maxDisp.toFixed(4);
     st.kinetic = v.kinetic.toExponential(3);
   }
@@ -528,7 +586,7 @@ export class SpringsTab {
     this.strokes = [];
     this.rebuildMask();
     this.calm();
-    if (id !== 'empty') this.pulse('push');
+    if (id !== 'empty' && this.cont === 'off') this.pulse('push');
     this.renderControls();
   }
 
@@ -577,6 +635,27 @@ export class SpringsTab {
     });
     $('spring-pulse').addEventListener('click', () => this.pulse('push'));
     $('spring-shake').addEventListener('click', () => this.pulse('shake'));
+    for (const b of document.querySelectorAll<HTMLButtonElement>('[data-spring-cont]')) {
+      b.addEventListener('click', () => this.setCont(b.dataset.springCont as Cont));
+    }
+    const wl = $<HTMLInputElement>('spring-wavelength');
+    wl.addEventListener('input', () => {
+      const r = this.level.wavelength;
+      this.wavelength = Math.min(Math.max(Math.round(Number(wl.value)), r.min), r.max);
+      // Retunes a running wave in place (its phase carries on).
+      if (this.cont !== 'off') this.net.setWave(this.waveSpec(this.net, this.cont));
+      this.renderControls();
+      this.schedule();
+    });
+    const ab = $<HTMLInputElement>('spring-absorb');
+    ab.addEventListener('input', () => {
+      // The field keeps moving: only the walls' dampers change.
+      this.absorb = Math.min(Math.max(Number(ab.value) / 100, 0), 1);
+      this.net.absorb = absorbFromControl(this.absorb);
+      this.dirty.field = true;
+      this.renderControls();
+      this.schedule();
+    });
 
     const rest = $<HTMLInputElement>('spring-rest');
     rest.min = '0';
@@ -608,7 +687,7 @@ export class SpringsTab {
       this.stepOnce();
       this.schedule();
     });
-    $('spring-reset').addEventListener('click', () => this.calm());
+    $('spring-reset').addEventListener('click', () => this.calm(true));
   }
 
   private renderClampCount(): void {
@@ -665,6 +744,46 @@ export class SpringsTab {
     const bt = `×${this.boost < 10 ? this.boost.toFixed(1) : this.boost.toFixed(0)}`;
     $('spring-boost-value').textContent = bt;
     bo.setAttribute('aria-valuetext', `colour boost ${bt.slice(1)} times`);
+
+    const ab = $<HTMLInputElement>('spring-absorb');
+    const apos = String(Math.round(this.absorb * 100));
+    if (ab.value !== apos) ab.value = apos;
+    $('spring-absorb-value').textContent = `${apos}%`;
+    ab.setAttribute('aria-valuetext', `wall absorption ${apos} percent`);
+    const back = Math.round(wallReflection(this.net.absorb) * 100);
+    setText(
+      'spring-absorb-note',
+      this.absorb === 0
+        ? 'Hard walls: every wave that reaches a clamped body bounces back.'
+        : `${this.absorb === 1 ? 'Soft walls' : 'Part soft walls'}: about ${back}% of a straight wave meeting one head-on bounces back (waves hitting it at a slant, more).`,
+    );
+    const chip = $('spring-legend-clamp');
+    chip.classList.toggle('soft', this.absorb > 0);
+    setText('spring-legend-clamp-text', this.absorb === 0 ? 'Clamped (hard wall)' : this.absorb >= 0.9 ? 'Clamped (soft wall)' : 'Clamped (part soft wall)');
+
+    pressed('[data-spring-cont]', (b) => b.dataset.springCont === this.cont);
+    const wl = $<HTMLInputElement>('spring-wavelength');
+    const r = L.wavelength;
+    if (wl.min !== String(r.min)) wl.min = String(r.min);
+    if (wl.max !== String(r.max)) wl.max = String(r.max);
+    if (Number(wl.value) !== this.wavelength) wl.value = String(this.wavelength);
+    $('spring-wavelength-value').textContent = `${this.wavelength} bodies`;
+    wl.setAttribute('aria-valuetext', `wavelength ${this.wavelength} bodies`);
+    // One swing of the column, in seconds at the current speed (n/8 time units a second at ×1).
+    const K = this.cont === 'shake' ? 1 - this.rest : 1;
+    const omega = 2 * Math.sqrt(K) * Math.sin(Math.PI / this.wavelength);
+    const secs = (2 * Math.PI) / omega / (this.stepsPerSecond() * L.dt);
+    // (Only rewritten when it changes: it is a live region, and this runs while other sliders are dragged.)
+    // The swing time, which changes as Speed or Rest length is dragged, is outside it.
+    setText(
+      'spring-wave-note',
+      this.cont === 'off'
+        ? 'Continuous wave off.'
+        : `A continuous ${this.cont} wave, crests ${this.wavelength} bodies apart.${
+            this.fixed ? ' With Edges: Fixed nothing can leave the box, so it builds up into large, tangled swings; switch to Absorbing for a steady wave.' : ''
+          }`,
+    );
+    setText('spring-wave-swing', this.cont === 'off' ? '' : `One swing every ${secs.toFixed(1)} s.`);
     this.renderClampCount();
     this.updateRunning();
   }

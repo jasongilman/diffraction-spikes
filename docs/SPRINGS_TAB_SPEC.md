@@ -4,7 +4,8 @@ The last tab, **Springs**, after **Roman model**. It is a net of bodies seen fro
 its four neighbours by real springs, the outermost springs fixed to an immovable frame. The bodies
 move in the plane of the screen, and you see them move: hit one and a ring of squeezed springs
 spreads out, grab one and pull and let go and the net wobbles, push a whole column for a straight
-wave. Clamp bodies to build walls and slits; switch the outer edge between absorbing and fixed.
+wave, once or continuously. Clamp bodies to build walls and slits, hard or soft (absorbing);
+switch the outer edge between absorbing and fixed.
 
 The Diffraction tab takes Huygens' principle (every point on a wave acts as a new source) as given.
 This tab shows the mechanism behind it: each body only feels its springs, yet a hit spreads as a
@@ -13,7 +14,9 @@ ring, and the bodies in a gap start a ring of their own.
 **History.** The first version (M1 of [SPRINGS_TAB_PLAN.md](SPRINGS_TAB_PLAN.md)) simulated one
 displacement per body, out of the screen, on the GPU, and showed it only as colour: the bodies
 never moved. The owner wanted to see the bodies wobble, as a spring simulation, and chose motion
-in the plane of the grid. This spec describes that version.
+in the plane of the grid. This spec describes that version. Later the owner asked for clamped
+bodies that absorb more of the energy, a smaller push wave and continuous waves: Wall absorption
+(§3.4), the 0.15 pulse (§3.5) and continuous waves (§3.5).
 
 ## 1. Goals and non-goals
 
@@ -25,13 +28,16 @@ in the plane of the grid. This spec describes that version.
   coming back off the edge.
 - See two kinds of wave: squeezing (compression, P) and sideways (shear, S), travelling at
   different speeds unless the springs have zero rest length.
-- Clamp bodies to make edges, walls and slits; see a wall reflect and a gap send out a new ring.
+- Clamp bodies to make edges, walls and slits; see a wall reflect (hard) or soak a wave up (soft),
+  and a gap send out a new ring.
+- Send a steady (continuous) straight wave through a slit and see it settle into a diffraction
+  pattern.
 - Turn the absorber off (Edges: Fixed) and see every wave come back.
 
 **Non-goals**
 
-- No steady drivers, no time-averaged view, no heavy regions, no out-of-plane mode, no setups in the
-  URL, no Article embed.
+- No time-averaged view, no heavy regions, no out-of-plane mode, no setups in the URL, no Article
+  embed. (Steady drivers were a non-goal at first; continuous waves are now in, §3.5.)
 - No diagonal springs: the frame's pre-tension already gives the net its sideways stiffness.
 - No image mode for big grids (the old Lots 512²): the point is visible bodies.
 
@@ -43,8 +49,10 @@ The tab follows the Diffraction tab: an intro, a controls card, then the field.
 ┌───────────────────────────── Springs ─────────────────────────────┐
 │ Intro: How does a wave move through a medium?  (link: Diffraction)│
 ├───────────────────────────────────────────────────────────────────┤
-│ Bodies ? │ Springs ? (rest length) │ Tool ? (brush) │ Preset ? (Push│
-│ wave, Shake wave) │ Edges ? │ Playback (Pause, Step, Calm, Speed)  │
+│ Bodies ? │ Springs ? (rest length) │ Tool ? (brush) │ Walls ?       │
+│ (absorption) │ Preset ? │ Waves ? (Push wave, Shake wave,         │
+│ Continuous Off/Push/Shake, Wavelength) │ Edges ? │ Playback (Pause,│
+│ Step, Calm, Speed, Colour boost)                                   │
 ├───────────────────────────────────────────────────────────────────┤
 │                ┌───────────────────────────────┐                  │
 │                │  square field: bodies, springs│                  │
@@ -52,7 +60,7 @@ The tab follows the Diffraction tab: an intro, a controls card, then the field.
 │                │  Click a body to hit it (hint)│                  │
 │                └───────────────────────────────┘                  │
 │  legend: Moving fast · Squeezed · Stretched · Turned sideways ·   │
-│          Clamped                                                  │
+│          Clamped (hard wall / soft wall)                          │
 └───────────────────────────────────────────────────────────────────┘
 ```
 
@@ -172,6 +180,80 @@ a spring can cross. Brush 1, 3 or 7 bodies; strokes stored normalised so they su
 grid size. Editing the clamps calms the field. A body clamped while it moves is put at rest on its
 grid point.
 
+**Wall absorption** (`SpringNet.absorb`, a in 0..1; the **Walls** slider s, 0–100%, 100% to start,
+mapped to a by `absorbFromControl`, below). The
+user's clamps are *walls* (`wall`); the frame and the Edges: Fixed ring are not, and stay hard. At
+0 a wall is a hard pin and reflects everything (bit-for-bit the old behaviour: tested against
+checksums taken from the code before absorption existed). Above 0 the
+wall bodies stay pinned, so a wall still blocks every wave (tested: nothing moves behind a 1- or
+3-body wall), but its face is lined with damped material, scaled by a = absorption:
+
+- **Matched dashpots** (a viscous boundary, Lysmer & Kuhlemeyer 1969). Each spring from a free body
+  to a wall keeps its pull at rest, (1 − L0) along its rest direction, so the net stays in balance,
+  but trades the fraction a of the rest of its force for a dashpot on that body: √(k·m) = 1 on the
+  motion along the spring, √(k·(1 − L0)) across it, the impedances of the net's compression and
+  shear waves: the drag an endless net would put on that body if the wave carried on into it.
+- **Half-cell mass.** That body's mass drops to 1 − a/2 (`WALL_MASS_CUT`). On the lattice the
+  exact one-way boundary for a body at the end of a chain is a dashpot of cos(k/2)·√(k·m) on a body
+  of half mass (it is the last half-cell); with the full mass the dashpot alone sends back about
+  k/4 of a wave of wavenumber k (10% of the straight pulse), with half the mass about k²/16.
+  Hits keep zero net momentum with the masses (mass-weighted).
+- **Through the hidden layer.** Where a wall runs on through the PML to the frame, the PML memory
+  on each spring to it is set to the value a wave leaving through the wall would give it,
+  ψ = a·ζt·Z·(u_far − u_near) (ζt the layer's damping along the wall, Z the impedance), blended with
+  (1 − a) of the ordinary memory. Without it the wave running along the layer's rows reflected off
+  the wall's extension and came back into the field's top and bottom rows at 25–40%.
+- **Only takes energy out**: the dashpots are in the trapezoidal kick (like the PML's damping);
+  in a closed box (Edges: Fixed) with soft walls the energy never rises (sampled every 10 steps
+  over 8000, L0 = 0, 0.5, 0.9, absorption 0.3 and 1) and dies away (tested). Moving the slider
+  while waves run is not a damping, though: making the walls harder gives their springs back their
+  stiffness while the bodies by them are displaced, which can add up to about 10% of the field's
+  energy in one jump from soft to hard (measured in a closed box); it doesn't build up.
+
+Options measured before choosing (reflection of a straight σ = 1.5 pulse off a full-height wall,
+head-on, largest difference from a net without the wall anywhere in front of it, over the incoming
+wave; Many's dt; "clean" = middle rows of a 160-tall field before anything from the ends arrives;
+"whole field" = every row of a 64-field, before the wall's springs in the hidden layer were matched,
+so those numbers include 20–30% coming back along the field's top and bottom rows):
+
+| absorber | push, L0 0.5 | shake, L0 0.5 | notes |
+|---|---|---|---|
+| hard pin | 81% (clean), 84% (whole field) | 81% | |
+| graded damping skin, 3 bodies (rate 0.5 / 1) | 61% / 49% | 56% / 45% | whole field |
+| graded damping skin, 5 or 8 bodies (rate 1) | 28% (5 deep, clean) | 29% | thicker narrows slits |
+| matched dashpots, full mass | 9.8% (clean) | 9.8% | k/4, as predicted |
+| dashpots + 3-body skin (rate 0.2) | 14% (clean) | 17% | the skin adds its own reflection |
+| dashpots + half-cell mass | 1.8% (clean) | 1.9% | k²/16 |
+| dashpots + half mass + 2-body skin (0.1) | 4.2% (clean) | 5.5% | |
+| wall bodies free and damped (rate 1–2), 1 thick | 29–43%, 60–69% through | 36–50% | a single body can't both block and absorb |
+| same, 3 thick with a pinned core | 66–71% | 66–69% | |
+| **chosen**: dashpots + half mass + matched layer memory | **2.0%** (whole field) | **2.2%** | |
+
+The chosen design at full absorption, whole field, all rows, every level: Few (σ 1.2) 2.5% push,
+2.6% shake (3.5% at L0 0.9); Many (σ 1.5) 2.0–2.2% (2.9% at L0 0.9); Lots (σ 2) 1.2–1.4% (2.1% at
+L0 0.9).
+
+**The slider is evened out.** What a wall sends back is far from linear in a: the springs it keeps,
+(1 − a) of each, bounce the long waves back, so a = 0.5 still sends back 72% of what a hard wall
+does, and most of the change is in the last 10% (measured, push and shake within 0.3%, L0 0.5,
+σ 1.5, relative to a hard wall: a 0.2 → 91%, 0.4 → 79%, 0.5 → 72%, 0.6 → 62%, 0.7 → 51%, 0.8 → 37%,
+0.9 → 21%, 0.95 → 11%, 0.99 → 4%, 1 → 2.3%; `WALL_REFLECTION`). The slider s is mapped through that
+table (`absorbFromControl`) so that what comes back falls evenly, 1 − 0.977·s: at 25%, 50% and 75%
+about 75%, 51% and 27% comes back (tested against the net: within 6 points). The line under the
+slider gives the figure for the current setting.
+Continuous waves meeting a wall head-on (standing-wave ripple in front of it): 4.0% at λ = 8, 1.7%
+at 12, 0.9% at 16, 0.4% at 24, push and shake alike. A ring from a hit 12 bodies away comes back at
+11% (compression) and 20% (shear) more than 4 bodies in front of the wall (71% and 70% from a hard
+wall): first-order dashpots are matched only head-on. A single slit with soft walls passes 82% of
+the kinetic energy a hard one does (its edges are soft too); the field in front of a soft wall is
+left clean, which is why it is the default: with a continuous wave, a hard wall fills the space in
+front of it with a standing wave, and a pulse's echo crosses everything coming after it. No skin is
+used: every graded skin tried reflected more than it removed.
+
+Drawn: a wall's pins get a core in the rim colour, mixed in by a, so a soft wall's squares look
+hollow in either theme (legend: Clamped (hard wall) at 0%, (part soft wall) below 90%, (soft wall)
+from 90%; the chip gets the core too).
+
 ### 3.5 Hits, grabs and straight waves
 
 - **Hit**: an outward velocity kick, v = A·√e·(r/σ)·e^(−r²/2σ²)·r̂, over |x|, |y| ≤ 4σ, peak speed A
@@ -190,14 +272,44 @@ grid point.
   paused, the grabbed body is put straight on the pointer (its neighbours wait for Play). Enter with Grab plucks the body under the cursor (moved
   (0.8, 0.4) at once and let go).
 - **Push wave / Shake wave** (and every preset's starting wave): a straight pulse, a Gaussian bump
-  of displacement (0.3 of a spacing, width σ) with the velocity of a wave running right
-  (u = f(x − ct), v = −c·f′), along x (push, c = 1) or y (shake, c = √(1 − L0)), centred 3σ in from
-  the left edge and cut off at 3σ, across every row.
+  of displacement (0.15 of a spacing, width σ; it was 0.3, halved at the owner's request: peak
+  displacement 0.300 → 0.150, still clearly visible at the default colour boost) with the velocity
+  of a wave running right (u = f(x − ct), v = −c·f′), along x (push, c = 1) or y (shake,
+  c = √(1 − L0)), centred 3σ in from the left edge and cut off at 3σ, across every row.
+- **Continuous waves** (`SpringNet.setWave`): a steady straight wave of amplitude 0.15 (the
+  pulse's), push or shake, at a wavelength λ in bodies (Few 8–16, Many 8–24, Lots 8–48; the slider goes
+  to 8, 12 and 12 when the level is chosen, and a phone opening on Few gets 8; at least 8, where the lattice slows a wave by under 3%), launched from the pulses'
+  column. A one-way soft source, the lattice form of a total-field/scattered-field boundary: for
+  the wave wanted, u_inc(x, t) = A·cos(k(x − s) − φ), the body in column s is pushed by
+  K·u_inc(s − 1) and the body to its left by −K·u_inc(s) (K = 1 push, 1 − L0 shake). The waves the
+  two forces send left cancel exactly on the lattice (measured: under 0.7% of A left of the source),
+  and the wave they send right has amplitude A exactly (measured 0.149–0.150). It only adds
+  forces, so returning waves pass through it and out of the left border. φ advances at the
+  lattice's own frequency for λ, ω = 2√K·sin(π/λ) (the continuum's c/λ would make the wavelength
+  2.6% short at λ = 8), accumulated so a change of rest length or wavelength doesn't jump it; so
+  the wavelength stays what the slider says at any rest length (measured 8.00–24.00 against 8–24,
+  push and shake, L0 0, 0.5 and 0.9, and after changing L0 while it runs). It spans every row, the
+  layer's too; there the force gets ζ2·∫F dt, as the PML's stretched equations require of a source,
+  so the front stays straight and its ends leave through the side borders. It ramps on and off as
+  ½ − ½cos over 2 periods (`WAVE_RAMP_PERIODS`): no spike (the largest displacement while ramping on
+  through a double slit stays under 1.5 A, and nothing grows over 1200 time units). A new kind
+  ramps the old wave off while the new one ramps on; a new wavelength retunes it in place. Calm
+  switches it off (and stops it at once, with the bodies); a preset, a level change or editing the
+  clamps restarts it from nothing instead of sending a pulse; Edges and rest length changes leave it
+  running. Under reduced motion nothing starts until asked. In a closed box (Edges: Fixed)
+  nothing leaves, so the driven box resonates, most when λ = 2(n + 1)/m fits a box mode (14 on
+  Many, 10 on Few). Largest displacement measured (review): Many, empty, push λ 14, L0 0.5: 3.45
+  spacings between t 300 and 1000, still 2.9 at t 4000, the bodies crossing over each other;
+  Many λ 14 at L0 0: 1.9; Few λ 10: 2.6; Lots λ 16: 1.9; Few's double slit 1.1–2.7 (0.33 with soft
+  walls). It stays bounded (detuning and the springs' nonlinearity), never NaN. The help says so,
+  and while a continuous wave runs with Edges: Fixed the line under the Waves controls warns that it
+  builds up into large, tangled swings and suggests Absorbing. With soft walls and a slit it settles
+  into a steady diffraction pattern (time-averaged maps show the double slit's beams).
 
 ### 3.6 Playback
 
 Pause/Play (Space on the field), **Step** (about 1/30 s of motion, enabled while paused), **Calm**
-(every body stops on its grid point; the clamps stay), a Speed slider (×0.25 to ×4, log), and a **Colour boost** slider (×1 to ×30, log, ×4 to
+(every body stops on its grid point and a continuous wave is switched off; the clamps stay), a Speed slider (×0.25 to ×4, log), and a **Colour boost** slider (×1 to ×30, log, ×4 to
 start; §5).
 Starts paused under `prefers-reduced-motion`. A hit only changes velocities, so while paused a hit
 or a wave also moves the field on by one Step, to show it. The loop runs only while the tab is
@@ -218,23 +330,36 @@ shown, on screen and the document is visible.
 - **Tool**: **Hit** (the default), **Grab**, **Clamp**, **Unclamp**; **Brush** 1, 3, 7 (enabled
   with Clamp and Unclamp); **Unclamp all** (also returns to the Empty preset). A line counts the
   clamped bodies.
+- **Walls**: **Wall absorption**, 0–100% in steps of 5 (100% to start; evened out, §3.4: at s about
+  1 − s comes back), with a line saying how much of a head-on straight wave bounces back at the
+  current setting (hard: everything).
 - **Preset**: **Empty**; **Single slit** (a wall at 40% of the width with a gap of 6, 9 or 14
   bodies); **Double slit** (gaps of 4, 6 or 10, 10, 18 or 34 apart). A preset clears the strokes,
-  calms the field and sends a push wave in from the left. **Push wave** and **Shake wave** send
-  another.
+  calms the field and sends a push wave in from the left (with a continuous wave on, restarts it
+  instead).
+- **Waves**: **Push wave** and **Shake wave** send one straight pulse. **Continuous**: **Off**,
+  **Push**, **Shake** (toggle buttons, aria-pressed). **Wavelength** slider in bodies (step 1;
+  range per level, set to the level's starting value on a level change), with a line saying what is
+  running (a polite live region, rewritten only when it changes; with Edges: Fixed it warns about
+  the resonance) and, outside the live region, the swing time at the current speed.
 - **Edges**: **Absorbing** (the default) or **Fixed**.
 - **Keyboard**: arrows move the cursor one body (Shift: an eighth of the field), Enter uses the
   tool there (hit, pluck, or one brush stamp), Space pauses or plays.
 - **Help** ("?"): Bodies (what the colours mean, lattice effects below about 6 bodies, the grid and
   border sizes); Springs (rest length, the L0 = 0 case, the two speeds, the diagonals); Tool;
-  Preset (the preset's note, the push and shake waves); Edges (why a still edge reflects, the PML,
-  about 1–3% of a wave comes back, Fixed).
+  Walls (hard like concrete vs soft like foam, the matched dampers, how much comes back, only the
+  user's clamps absorb); Preset (the preset's note, what a preset does); Waves (push and shake
+  pulses, continuous waves, wavelength, the soft source, Calm); Edges (why a still edge reflects,
+  the PML, about 1–3% of a wave comes back, Fixed).
 
 ## 5. Look
 
 - Every visible body is an anti-aliased disc (radius 0.27 spacing) at its displaced position,
   filled from `--spring-body` to `--spring-fast` (pink) by its speed (full at 0.25 bodies per time
-  unit), with a `--spring-rim` rim. Clamped bodies are square pins in `--wave-obstacle`.
+  unit), with a `--spring-rim` rim. Clamped bodies are square pins in `--wave-obstacle`; a wall's
+  pins (not the frame's) get a central square in `--spring-rim`, mixed in by the absorption a (in
+  the light theme a light core in a dark square, in the dark theme a dark core in a light one: the
+  help just says soft walls look hollow).
 - Every spring is a bar between the displaced positions of its two bodies (a tenth of a spacing,
   at least 2 device pixels and at most a sixth of a spacing), from `--spring-rest` toward
   `--spring-taut` (dark in the light theme, near-white in the dark one) as it turns away
@@ -276,7 +401,7 @@ shown, on screen and the document is visible.
 | Module | Contents |
 |---|---|
 | `src/lattice/scheme.ts` | The physics in a comment; time steps, border and PML constants, grab limits, rest length range, levels, `gridSize`, `dampRate`, `borderDepth`, `shearRatio`. |
-| `src/lattice/net.ts` | `SpringNet`: the net on the CPU (forces, PML, leapfrog), hits, pulses, grab, energy. Used by the page and the tests. |
+| `src/lattice/net.ts` | `SpringNet`: the net on the CPU (forces, PML, leapfrog), wall absorption, hits, pulses, continuous waves, grab, energy. Used by the page and the tests. |
 | `src/lattice/latticeDraw.ts` | `NetDraw`: the WebGL2 drawing (packing, instanced springs and discs), colour scales. |
 | `src/lattice/clamps.ts` | Presets, strokes, 8-connected lines, the brush, rasterising, the grid's mask. |
 | `src/lattice/latticeView.ts` | The focusable layer over the field: pointer (hit, grab, strokes) and keyboard input, the cursor. |
@@ -296,6 +421,20 @@ shown, on screen and the document is visible.
 - Each level's hit moves the bodies near it 0.35–0.65 of a spacing.
 - Hits have zero net momentum (< 1e-12), next to clamps and in a corner too, with both edge
   settings; with Edges: Fixed also over the visible field alone.
+- Wall absorption: at 0 the motion matches checksums taken from the code before absorption existed
+  (Absorbing and Fixed edges, L0 0 and 0.5, a hit, two pulses and a grab let go), and a net switched
+  from 1 to 0 matches one never given absorption bit for bit; the evened-out control sends back
+  1 − s within 6 points at s = 0.25, 0.5, 0.75 (measured on the net); at 100% a
+  wall sends back < 3% of push and shake pulses head-on (L0 0, 0.5, 0.9), a hard one > 70%; nothing
+  gets through a 1- or 3-body soft wall; a soft single slit passes 75–105% of a hard one's kinetic
+  energy; in a closed box with soft walls the energy never rises and falls below 30%; hits by soft
+  walls have zero momentum and stay bounded at MAX_DT.
+- Continuous waves: wavelength within 2% of the asked 8 and 24 (push and shake, L0 0 and 0.5, the
+  middle row and a row by the edge), amplitude within 3% of A, under 2% left of the source; the
+  wavelength holds when L0 changes while it runs; through a double slit with soft walls no spike
+  ramping on (< 1.5 A), no growth to 1200 time units, a clean ramp off and the field calm (< 2% of
+  A) after; a soft wall sends back < 5% at λ 8 and < 2% at 16 (standing-wave ripple); calm()
+  restarts it, stopWave() ends it.
 - The absorbing border sends back < 2% of P and S rings (L0 = 0.5 and 0, small and Many's
   amplitude), < 2% of a released grab (L0 = 0.5 held 5 and 40, L0 = 0), < 2% of push waves and
   small shake waves, < 3% of a full-size shake wave; pulses are compared over the whole field.
@@ -319,13 +458,21 @@ body back (`data-max-disp` 0); a hit while paused moves the bodies and the pictu
 tab freezes it and coming back resumes; a click hits and moves the bodies; Enter hits; Space pauses
 and plays; Grab holds a body (`data-grabbed`), which follows the pointer (`data-max-disp` > 1), and
 lets go; Enter with Grab plucks a body (`data-max-disp` rises); a clamp stroke raises `data-clamped`; Unclamp all; Single slit and Double slit clamp 39
-and 36 bodies; Push wave and Shake wave (each moves the bodies); the rest length (`data-rest`); Edges: Fixed; Lots and Few
+and 36 bodies; Push wave and Shake wave (each moves the bodies); Wall absorption starting at 100%
+(legend: soft wall), Home and End on its slider (0%, hard, and back), 50% says about half comes
+back (legend: part soft wall); Continuous: off to start,
+Push switches it on (`data-wave`, `data-driving`) and moves the bodies (stepped while paused),
+ArrowRight on Wavelength retunes it (13 bodies), Enter on Shake switches kind, Off ramps it down and
+the bodies settle, Calm switches it off; with it on, a preset and a level change restart it with
+no pulse (`data-hits` unchanged), Few sets the wavelength to 8 (of 8–16) and Many back to 12; the rest length (`data-rest`); Edges: Fixed; Lots and Few
 keep the preset, and a hit on Lots moves its bodies; every help button opens with text; `#springs` and `#lattice` open the tab; no
-console errors. A second run with `reducedMotion: 'reduce'` checks the tab opens paused and that a
-grab while paused still moves the grabbed body. A 400 px wide page opens on Few.
+console errors. A second run with `reducedMotion: 'reduce'` checks the tab opens paused, with no
+continuous wave, and that a grab while paused still moves the grabbed body. A 400 px wide page opens on Few.
 
 `#spring-stage` carries `data-steps`, `data-grid`, `data-level`, `data-clamped`, `data-hits`,
-`data-grabs`, `data-grabbed`, `data-edges`, `data-rest`, `data-max-disp` (largest displacement in
+`data-grabs`, `data-grabbed`, `data-edges`, `data-rest`, `data-absorb` (percent), `data-wave` (off,
+push or shake: the continuous wave switched on), `data-wavelength`, `data-driving` (a continuous
+wave still driving, ramping down included), `data-max-disp` (largest displacement in
 the visible field, spacings) and `data-kinetic` (its kinetic energy).
 
 ## 9. Notes

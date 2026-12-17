@@ -1,6 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { SpringNet, type PulseKind } from '../src/lattice/net';
-import { BORDER, GRAB_MAX, LEVELS, MAX_DT, REST_DEFAULT, STABLE_DT, gridSize, shearRatio } from '../src/lattice/scheme';
+import {
+  BORDER,
+  GRAB_MAX,
+  LEVELS,
+  MAX_DT,
+  REST_DEFAULT,
+  STABLE_DT,
+  WAVE_RAMP_PERIODS,
+  absorbFromControl,
+  gridSize,
+  shearRatio,
+  wallReflection as reflectionTable,
+} from '../src/lattice/scheme';
 import { clampMask, countClamped, drawStroke, gridMask, line, presetMask, slitSizes, sourceCol, type Stroke } from '../src/lattice/clamps';
 
 /** Largest displacement over the visible field. */
@@ -144,7 +156,7 @@ describe('spring net: time step', () => {
     expect(run(1.03 * STABLE_DT) < 1e6).toBe(false);
   });
 
-  it('stays stable at MAX_DT with large motions and stiff, nonlinear springs', () => {
+  it('stays stable at MAX_DT with large motions and stiff, nonlinear springs', { timeout: 30000 }, () => {
     for (const rest of [0, 0.5, 0.9]) {
       const N = new SpringNet(24, { rest, dt: MAX_DT });
       for (let k = 0; k < 4; k++) N.hit(N.lo + 6 + 4 * k, N.lo + 12, 1.2, 1.2);
@@ -540,5 +552,364 @@ describe('clamps', () => {
       // The straight pulse (cut off 3σ either side of its centre) starts clear of the wall.
       expect(sourceCol(level.sigma) + Math.ceil(3 * level.sigma)).toBeLessThan(Math.floor(0.4 * n));
     }
+  });
+});
+
+/** A wall of clamped bodies `thick` wide at column wx, top to bottom (through the border to the frame), on an n-field. */
+function wallMask(n: number, wx: number, thick = 1): Uint8Array {
+  const vis = new Uint8Array(n * n);
+  for (let j = 0; j < n; j++) for (let t = 0; t < thick; t++) vis[j * n + wx + t] = 1;
+  return gridMask(vis, n, false);
+}
+
+/**
+ * How much of a straight pulse a full-height wall sends back: the net with the wall against the
+ * same net without it, the largest difference anywhere left of the wall (3 columns clear of it,
+ * every row) until the reflection has crossed back to the source, over the incoming wave's largest
+ * displacement there.
+ */
+function wallReflection(kind: PulseKind, rest: number, absorb: number): number {
+  const n = 64;
+  const wx = 40;
+  const sigma = 1.5;
+  const src = sourceCol(sigma);
+  const A = new SpringNet(n, { rest, dt: 0.1, absorb });
+  const B = new SpringNet(n, { rest, dt: 0.1 });
+  A.setMask(wallMask(n, wx), false);
+  A.pulse(A.lo + src, 0.15, sigma, kind);
+  B.pulse(B.lo + src, 0.15, sigma, kind);
+  const T = (2 * wx + 10) / (kind === 'push' ? 1 : shearRatio(rest));
+  let err = 0;
+  let inc = 0;
+  while (A.time < T) {
+    A.step();
+    B.step();
+    for (let j = 0; j < n; j++) {
+      for (let i = src + 6; i < wx - 3; i++) {
+        const c = A.at(i, j);
+        err = Math.max(err, Math.hypot(A.ux[c] - B.ux[c], A.uy[c] - B.uy[c]));
+        inc = Math.max(inc, Math.hypot(B.ux[c], B.uy[c]));
+      }
+    }
+  }
+  return err / inc;
+}
+
+/**
+ * The steady wave's complex amplitude along row j (every visible column), by demodulating over
+ * `periods` periods from now at the drive's frequency; and the largest displacement meanwhile.
+ */
+function demodulate(N: SpringNet, j: number, periods: number): { amp: number[]; phase: number[]; peak: number } {
+  const w = N.wave!;
+  const K = w.kind === 'push' ? 1 : 1 - N.rest;
+  const omega = 2 * Math.sqrt(K) * Math.sin(Math.PI / w.wavelength);
+  const re = new Float64Array(N.n);
+  const im = new Float64Array(N.n);
+  const T = ((2 * Math.PI) / omega) * periods;
+  const t0 = N.time;
+  let peak = 0;
+  while (N.time < t0 + T - 1e-9) {
+    N.step();
+    for (let i = 0; i < N.n; i++) {
+      const c = N.at(i, j);
+      const u = w.kind === 'push' ? N.ux[c] : N.uy[c];
+      re[i] += u * Math.cos(omega * N.time) * N.dt;
+      im[i] += u * Math.sin(omega * N.time) * N.dt;
+    }
+    peak = Math.max(peak, maxDisp(N));
+  }
+  return { amp: [...re].map((r, i) => (2 * Math.hypot(r, im[i])) / T), phase: [...re].map((r, i) => Math.atan2(im[i], r)), peak };
+}
+
+/** Wavelength (bodies) from the phase slope of a demodulated wave over columns a..b. */
+function measuredWavelength(phase: number[], a: number, b: number): number {
+  const p = phase.slice();
+  for (let i = 1; i < p.length; i++) {
+    while (p[i] - p[i - 1] > Math.PI) p[i] -= 2 * Math.PI;
+    while (p[i] - p[i - 1] < -Math.PI) p[i] += 2 * Math.PI;
+  }
+  return (2 * Math.PI * (b - a)) / Math.abs(p[b] - p[a]);
+}
+
+describe('spring net: wall absorption', () => {
+  it('at 0 is the hard, pinned wall: the same motion to the last bit as a net never given absorption', () => {
+    const n = 32;
+    const run = (absorbFirst: boolean) => {
+      const N = new SpringNet(n, { rest: 0.5, dt: 0.1, absorb: absorbFirst ? 1 : undefined });
+      N.setMask(gridMask(presetMask('double', n), n, false));
+      if (absorbFirst) N.absorb = 0;
+      N.pulse(N.lo + 5, 0.15, 1.5, 'push');
+      N.hit(N.lo + 20, N.lo + 6, 0.5, 1.5);
+      for (let s = 0; s < 600; s++) N.step();
+      return N;
+    };
+    const a = run(false);
+    const b = run(true);
+    expect(a.absorb).toBe(0);
+    expect(Array.from(b.ux)).toEqual(Array.from(a.ux));
+    expect(Array.from(b.vy)).toEqual(Array.from(a.vy));
+    expect(Math.min(...a.mass)).toBe(1);
+  });
+
+  it('at 0 moves exactly as the net did before wall absorption existed (checksums from that code)', () => {
+    // Weighted sums of ux and vy, and the energy, after 600 steps of a double slit with a shake and a push
+    // pulse, a hit and a grab let go, from the net as it was before absorption and continuous waves were added.
+    const golden: Record<string, [number, number, number]> = {
+      'false 0': [-1989.8008849192506, 15.498760920844779, 0.0706575835550909],
+      'false 0.5': [-1291.6722432659762, -27.407020677306956, 0.14546375359624222],
+      'true 0': [-77.4668193300641, 18.640987956619522, 3.874261445489969],
+      'true 0.5': [1363.1377882735642, 154.92648579444295, 3.508427050196464],
+    };
+    const n = 32;
+    for (const fixed of [false, true]) {
+      for (const rest of [0, 0.5]) {
+        const N = new SpringNet(n, { rest, dt: 0.1, fixed });
+        N.setMask(gridMask(presetMask('double', n), n, fixed), fixed);
+        N.pulse(N.lo + 5, 0.15, 1.5, 'shake');
+        N.pulse(N.lo + 4, 0.15, 1.5, 'push');
+        N.hit(N.lo + 20, N.lo + 6, 0.5, 1.5);
+        N.grab(N.at(25, 25));
+        N.drag(0.5, 0.2);
+        for (let s = 0; s < 600; s++) {
+          N.step();
+          if (s === 200) N.release();
+        }
+        let sx = 0;
+        let sy = 0;
+        for (let c = 0; c < N.ux.length; c++) {
+          sx += N.ux[c] * ((c % 97) + 1);
+          sy += N.vy[c] * ((c % 89) + 1);
+        }
+        const g = golden[`${fixed} ${rest}`];
+        [sx, sy, N.energy()].forEach((v, k) => expect(Math.abs(v - g[k]), `fixed ${fixed} rest ${rest} #${k}`).toBeLessThan(1e-10 * Math.abs(g[k])));
+      }
+    }
+  });
+
+  it('the Wall absorption control is even: at s about 1 − s of a head-on wave bounces back', { timeout: 120000 }, () => {
+    for (const s of [0, 0.25, 0.5, 0.75, 1]) {
+      const r = reflectionTable(absorbFromControl(s));
+      expect(Math.abs(r - (1 - s * (1 - 0.023))), `s ${s}`).toBeLessThan(1e-9);
+    }
+    expect(absorbFromControl(0)).toBe(0);
+    expect(absorbFromControl(1)).toBe(1);
+    // Measured against the table: a quarter, half and three quarters of the way.
+    for (const s of [0.25, 0.5, 0.75]) {
+      const hard = wallReflection('push', 0.5, 0);
+      const r = wallReflection('push', 0.5, absorbFromControl(s)) / hard;
+      expect(Math.abs(r - (1 - s)), `s ${s}: ${r}`).toBeLessThan(0.06);
+    }
+  });
+
+  it('at full absorption sends back under 3% of a push or shake wave meeting a wall head-on (hard: over 70%)', { timeout: 120000 }, () => {
+    for (const [kind, rest] of [
+      ['push', 0.5],
+      ['shake', 0.5],
+      ['push', 0],
+      ['shake', 0.9],
+    ] as const) {
+      const r = wallReflection(kind, rest, 1);
+      expect(r, `${kind} rest ${rest}`).toBeLessThan(0.03);
+    }
+    expect(wallReflection('push', 0.5, 0)).toBeGreaterThan(0.7);
+    expect(wallReflection('shake', 0.5, 0)).toBeGreaterThan(0.7);
+  });
+
+  it('still blocks: nothing gets through a 1- or 3-body wall, and a slit still passes about as much as a hard one', () => {
+    const n = 32;
+    for (const thick of [1, 3]) {
+      const N = new SpringNet(n, { rest: 0.5, dt: 0.1, absorb: 1 });
+      N.setMask(wallMask(n, 16, thick));
+      N.pulse(N.lo + 5, 0.15, 1.5, 'push');
+      N.pulse(N.lo + 8, 0.15, 1.5, 'shake');
+      // (A hit reaches 4σ: 6 bodies here, so keep it that far from the wall.)
+      N.hit(N.lo + 9, N.lo + 4, 0.5, 1.5);
+      let behind = 0;
+      while (N.time < 80) {
+        N.step();
+        for (let j = 0; j < N.nx; j++) for (let i = N.lo + 16 + thick; i < N.nx; i++) behind = Math.max(behind, Math.abs(N.ux[j * N.nx + i]) + Math.abs(N.uy[j * N.nx + i]));
+      }
+      expect(behind).toBe(0);
+    }
+    // Kinetic energy that came through a single slit, hard and soft.
+    const through = (absorb: number) => {
+      const m = 48;
+      const N = new SpringNet(m, { rest: 0.5, dt: 0.05, absorb });
+      N.setMask(gridMask(presetMask('slit', m), m, false));
+      N.pulse(N.lo + 5, 0.15, 1.5, 'push');
+      let best = 0;
+      while (N.time < 30) {
+        N.step();
+        let ke = 0;
+        for (let j = 0; j < m; j++) for (let i = 21; i < m; i++) ke += N.mass[N.at(i, j)] * (N.vx[N.at(i, j)] ** 2 + N.vy[N.at(i, j)] ** 2);
+        best = Math.max(best, ke);
+      }
+      return best;
+    };
+    const ratio = through(1) / through(0);
+    expect(ratio).toBeGreaterThan(0.75);
+    expect(ratio).toBeLessThan(1.05);
+  });
+
+  it('only takes energy out: in a closed box (Edges: Fixed) with soft walls the energy never rises, and dies away', { timeout: 60000 }, () => {
+    for (const absorb of [0.3, 1]) {
+      for (const rest of [0, 0.5, 0.9]) {
+        const lv = LEVELS.few;
+        const N = new SpringNet(24, { rest, dt: lv.dt * 2, fixed: true, absorb });
+        N.setMask(gridMask(presetMask('double', 24), 24, true), true);
+        N.hit(N.lo + 5, N.lo + 12, lv.hitAmp, lv.sigma);
+        N.hit(N.lo + 15, N.lo + 6, lv.hitAmp, lv.sigma, true);
+        N.pulse(N.lo + 4, 0.15, lv.sigma, 'shake');
+        expect(Math.hypot(...N.momentum())).toBeLessThan(0.1);
+        const e0 = N.energy();
+        let low = e0;
+        let rise = 0;
+        for (let s = 0; s < 8000; s++) {
+          N.step();
+          if (s % 10 === 0) {
+            const e = N.energy();
+            rise = Math.max(rise, (e - low) / e0);
+            low = Math.min(low, e);
+          }
+        }
+        expect(rise, `absorb ${absorb} rest ${rest}`).toBeLessThan(1e-9);
+        expect(N.energy() / e0, `absorb ${absorb} rest ${rest}`).toBeLessThan(0.3);
+      }
+    }
+  });
+
+  it('hits next to soft walls have zero net momentum, and strong hits stay bounded at MAX_DT', () => {
+    const n = 24;
+    for (const rest of [0, 0.9]) {
+      const N = new SpringNet(n, { rest, dt: MAX_DT, absorb: 1 });
+      N.setMask(gridMask(presetMask('slit', n), n, false));
+      const wall = Math.floor(0.4 * n);
+      N.hit(N.lo + wall + 1, N.lo + 3, 1.2, 1.2);
+      expect(Math.hypot(...N.momentum())).toBeLessThan(1e-12);
+      N.hit(N.lo + wall - 1, N.lo + 18, 1.2, 1.2, true);
+      expect(Math.hypot(...N.momentum())).toBeLessThan(1e-12);
+      let worst = 0;
+      for (let s = 0; s < 3000; s++) {
+        N.step();
+        if (s % 50 === 0) worst = Math.max(worst, maxDisp(N));
+      }
+      expect(Number.isFinite(worst)).toBe(true);
+      expect(worst).toBeLessThan(2);
+    }
+  });
+});
+
+describe('spring net: continuous waves', () => {
+  const n = 48;
+  const lv = LEVELS.many;
+  const start = (kind: PulseKind, rest: number, wavelength: number, absorb = 0, preset?: 'slit' | 'double', wall?: number) => {
+    const N = new SpringNet(n, { rest, dt: 0.1, absorb });
+    if (preset) N.setMask(gridMask(presetMask(preset, n), n, false));
+    if (wall !== undefined) N.setMask(wallMask(n, wall));
+    N.setWave({ kind, wavelength, amp: lv.pulseAmp, col: N.lo + sourceCol(lv.sigma) });
+    return N;
+  };
+  /** Long enough to ramp up and fill the field (and the border) at speed c. */
+  const fill = (c: number) => (2.5 * n) / c + 40;
+
+  it('runs at the wavelength asked for (within 2%), at a steady amplitude, for push and shake at rest length 0 and 0.5 (λ 8 and 24)', { timeout: 120000 }, () => {
+    for (const kind of ['push', 'shake'] as const) {
+      for (const rest of [0, 0.5]) {
+        for (const lam of [8, 24]) {
+          const N = start(kind, rest, lam);
+          const c = kind === 'push' ? 1 : shearRatio(rest);
+          while (N.time < fill(c)) N.step();
+          const src = sourceCol(lv.sigma);
+          for (const j of [n / 2, 2]) {
+            const d = demodulate(N, j, 4);
+            const a = src + 4;
+            const b = n - 8;
+            const lm = measuredWavelength(d.phase, a, b);
+            expect(Math.abs(lm / lam - 1), `${kind} rest ${rest} λ ${lam}: measured ${lm}`).toBeLessThan(0.02);
+            const amps = d.amp.slice(a, b + 1);
+            expect(Math.min(...amps) / lv.pulseAmp, `${kind} rest ${rest} λ ${lam}`).toBeGreaterThan(0.97);
+            expect(Math.max(...amps) / lv.pulseAmp, `${kind} rest ${rest} λ ${lam}`).toBeLessThan(1.03);
+            // A one-way source: next to nothing goes left of it.
+            expect(Math.max(...d.amp.slice(0, src - 1)) / lv.pulseAmp).toBeLessThan(0.02);
+          }
+        }
+      }
+    }
+  });
+
+  it('keeps its wavelength in bodies when the rest length changes while it runs', { timeout: 60000 }, () => {
+    const N = start('shake', 0.5, 12);
+    while (N.time < fill(shearRatio(0.5))) N.step();
+    N.rest = 0;
+    while (N.time < 2 * fill(shearRatio(0.5))) N.step();
+    const d = demodulate(N, n / 2, 4);
+    expect(Math.abs(measuredWavelength(d.phase, 9, n - 8) / 12 - 1)).toBeLessThan(0.02);
+  });
+
+  it('ramps on without a spike, does not grow over a long run, and switching off leaves the field calm', { timeout: 120000 }, () => {
+    for (const kind of ['push', 'shake'] as const) {
+      const N = start(kind, 0.5, 12, 1, 'double');
+      let ramp = 0;
+      while (N.time < 300) {
+        N.step();
+        if (N.steps % 2 === 0) ramp = Math.max(ramp, maxDisp(N));
+      }
+      let late = 0;
+      while (N.time < 1200) {
+        N.step();
+        if (N.steps % 10 === 0) late = Math.max(late, maxDisp(N));
+      }
+      // Through a double slit the field adds up to a little more than the wave itself here and there.
+      expect(ramp).toBeLessThan(1.5 * lv.pulseAmp);
+      expect(late).toBeLessThan(1.02 * ramp);
+      expect(late).toBeGreaterThan(0.9 * lv.pulseAmp);
+      N.setWave(null);
+      expect(N.wave).toBe(null);
+      expect(N.driving).toBe(true);
+      let off = 0;
+      const t0 = N.time;
+      const period = (2 * Math.PI) / (2 * Math.sqrt(kind === 'push' ? 1 : 0.5) * Math.sin(Math.PI / 12));
+      while (N.time < t0 + WAVE_RAMP_PERIODS * period + 1) {
+        N.step();
+        off = Math.max(off, maxDisp(N));
+      }
+      expect(N.driving).toBe(false);
+      expect(off).toBeLessThan(1.02 * late);
+      while (N.time < t0 + 400) N.step();
+      expect(maxDisp(N), kind).toBeLessThan(0.02 * lv.pulseAmp);
+    }
+  });
+
+  it('at full absorption, a wall sends back under 5% of the shortest continuous wave (8 bodies) and under 2% at 16', { timeout: 120000 }, () => {
+    for (const kind of ['push', 'shake'] as const) {
+      for (const [lam, limit] of [
+        [8, 0.05],
+        [16, 0.02],
+      ] as const) {
+        const N = start(kind, 0.5, lam, 1, undefined, 36);
+        while (N.time < fill(kind === 'push' ? 1 : shearRatio(0.5))) N.step();
+        const d = demodulate(N, n / 2, 6);
+        const amps = d.amp.slice(sourceCol(lv.sigma) + 4, 31);
+        const hi = Math.max(...amps);
+        const lo = Math.min(...amps);
+        // Incident plus reflected: the standing-wave ripple (max − min)/(max + min) is the reflection.
+        expect((hi - lo) / (hi + lo), `${kind} λ ${lam}`).toBeLessThan(limit);
+      }
+    }
+  });
+
+  it('calm() restarts a wave that is on from nothing; stopWave() ends it at once', () => {
+    const N = start('push', 0.5, 12);
+    for (let s = 0; s < 300; s++) N.step();
+    N.calm();
+    expect(maxDisp(N)).toBe(0);
+    N.step();
+    expect(maxDisp(N)).toBeLessThan(1e-4);
+    expect(N.wave?.kind).toBe('push');
+    N.stopWave();
+    expect(N.driving).toBe(false);
+    N.calm();
+    for (let s = 0; s < 100; s++) N.step();
+    expect(maxDisp(N)).toBe(0);
   });
 });
