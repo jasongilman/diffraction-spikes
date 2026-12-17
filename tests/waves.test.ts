@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { COURANT, IncidentWave, PML_CELLS as P, discreteK, incidentAt } from '../src/waves/scheme';
+import { COURANT, IncidentWave, PML_CELLS as P, discreteK, geometricShadow, incidentAt } from '../src/waves/scheme';
 import { CpuTank } from '../src/waves/stepper';
 import {
   BARRIER_DEPTH,
@@ -268,4 +268,50 @@ describe('readout', () => {
     expect(fresnel(buildPreset('edge', defaultParams(lam)), lam, 1)).toBeNull();
     expect(fresnel(buildPreset('strut', defaultParams(lam)), lam, 0.4)!.size).toBeCloseTo(4 * lam);
   });
+});
+
+describe('boundary diffraction wave', () => {
+  it('the geometric shadow is the largest coverage met along each row from the left', () => {
+    const mask = Float32Array.from([0, 0.5, 0, 1, 0, /* row 2 */ 0, 0, 0, 0, 0.3]);
+    expect(Array.from(geometricShadow(mask, 5, 2))).toEqual([0, 0.5, 0.5, 1, 1, 0, 0, 0, 0, Math.fround(0.3)]);
+  });
+
+  it('is small away from the edge on both sides of the shadow line, where the total field is not', () => {
+    const W = 200;
+    const H = 100;
+    const lam = 10;
+    const tank = new CpuTank(W, H, lam);
+    // A thin barrier filling the lower half (reaching through the absorbing layer); its edge is at row H/2.
+    const shapes: Shape[] = [{ kind: 'rect', x: 40 / H, y: -0.5, w: 4 / H, h: 1, angle: 0 }];
+    rasterize(shapes, { nx: tank.nx, ny: tank.ny, pml: P, height: H }, tank.mask);
+    const shadow = geometricShadow(tank.mask, tank.nx, tank.ny);
+    const settle = Math.ceil((W + 2 * P + 1.5 * H + 4 * lam) / COURANT);
+    for (let s = 0; s < settle; s++) tank.step();
+    const i = P + 150;
+    const lit = P + H / 2 + 30;
+    const dark = P + H / 2 - 30;
+    expect(shadow[lit * tank.nx + i]).toBe(0);
+    expect(shadow[dark * tank.nx + i]).toBe(1);
+    const rms = { litTotal: 0, litBdw: 0, darkTotal: 0, darkBdw: 0 };
+    const n = Math.round((lam / COURANT) * 4);
+    for (let s = 0; s < n; s++) {
+      tank.step();
+      const inc = tank.total(i, lit) - tank.scattered(i, lit);
+      const bdw = (j: number) => tank.total(i, j) - inc * (1 - shadow[j * tank.nx + i]);
+      rms.litTotal += tank.total(i, lit) ** 2;
+      rms.litBdw += bdw(lit) ** 2;
+      rms.darkTotal += tank.total(i, dark) ** 2;
+      rms.darkBdw += bdw(dark) ** 2;
+    }
+    for (const k of Object.keys(rms) as (keyof typeof rms)[]) rms[k] = Math.sqrt((2 * rms[k]) / n);
+    // Lit: the total is about the incident wave, and the boundary wave is a small ripple on it.
+    expect(rms.litTotal).toBeGreaterThan(0.8);
+    expect(rms.litBdw).toBeLessThan(0.3);
+    // Shadow: the boundary wave is all of the (small) total field.
+    expect(rms.darkBdw).toBeCloseTo(rms.darkTotal, 6);
+    expect(rms.darkBdw).toBeLessThan(0.3);
+    // On both sides at the same distance from the shadow line, the boundary wave has about the same strength.
+    expect(rms.litBdw / rms.darkBdw).toBeGreaterThan(0.5);
+    expect(rms.litBdw / rms.darkBdw).toBeLessThan(2);
+  }, 60000);
 });

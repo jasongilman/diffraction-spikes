@@ -103,6 +103,8 @@ export class DiffractionTab {
   private speed = 1;
   private log = false;
   private showRef = false;
+  /** Show the boundary diffraction wave (total minus geometric) instead of the total field. */
+  private boundary = false;
   private pins: Pin[] = [];
   private hoverY: number | null = null;
 
@@ -223,7 +225,7 @@ export class DiffractionTab {
       msg.textContent = reason;
       msg.hidden = false;
       $('wave-row').hidden = true;
-      for (const id of ['wave-play', 'wave-step', 'wave-restart', 'wave-log', 'wave-ref', 'wave-pin', 'wave-unpin']) $<HTMLButtonElement>(id).disabled = true;
+      for (const id of ['wave-play', 'wave-step', 'wave-restart', 'wave-boundary', 'wave-log', 'wave-ref', 'wave-pin', 'wave-unpin']) $<HTMLButtonElement>(id).disabled = true;
       return;
     }
     this.restartMeasure();
@@ -413,7 +415,7 @@ export class DiffractionTab {
       this.dirty.graph = true;
     }
     if (this.dirty.field && tank && this.shown) {
-      tank.render(this.canvas.width, this.canvas.height, this.colors, FIELD_SCALE);
+      tank.render(this.canvas.width, this.canvas.height, this.colors, FIELD_SCALE, this.boundary);
       this.dirty.field = false;
     }
     if (this.dirty.graph && this.shown) {
@@ -428,6 +430,7 @@ export class DiffractionTab {
       st.settled = String(this.measured().settled);
       st.shapes = String(this.shapes.length);
       st.refRms = this.refRms === null ? '' : this.refRms.toFixed(3);
+      st.boundary = String(this.boundary);
     }
   }
 
@@ -607,6 +610,12 @@ export class DiffractionTab {
       this.dirty.field = true;
       this.schedule();
     });
+    $('wave-boundary').addEventListener('click', () => {
+      this.boundary = !this.boundary;
+      this.renderControls();
+      this.dirty.field = true;
+      this.schedule();
+    });
     $('wave-log').addEventListener('click', () => {
       this.log = !this.log;
       this.renderControls();
@@ -758,6 +767,9 @@ export class DiffractionTab {
     $('wave-speed-value').textContent = st;
     sp.setAttribute('aria-valuetext', `speed ${st.slice(1)} times`);
 
+    $('wave-boundary').setAttribute('aria-pressed', String(this.boundary));
+    $('wave-boundary-note').hidden = !this.boundary;
+    $('wave-mode').hidden = !this.boundary;
     $('wave-log').setAttribute('aria-pressed', String(this.log));
     $('wave-ref').setAttribute('aria-pressed', String(this.showRef));
     $<HTMLButtonElement>('wave-unpin').disabled = this.pins.length === 0;

@@ -368,6 +368,16 @@ try {
   const d1 = await page.getAttribute('.wave-graph-svg .measured', 'd').catch(() => null);
   check((await page.getAttribute('#wave-log', 'aria-pressed')) === 'true' && d0 !== d1, 'Log scale redraws the graph');
   await page.click('#wave-pin');
+  const pixels = () => page.evaluate(() => document.getElementById('wave-canvas').toDataURL());
+  const f0 = await pixels();
+  await page.click('#wave-boundary');
+  await page.waitForTimeout(100);
+  check(
+    (await page.getAttribute('#wave-boundary', 'aria-pressed')) === 'true' && (await wave('boundary')) === 'true' && (await page.isVisible('#wave-boundary-note')) && (await pixels()) !== f0,
+    'Boundary wave only redraws the field without the geometric wave',
+  );
+  await page.click('#wave-boundary');
+  check((await page.getAttribute('#wave-boundary', 'aria-pressed')) === 'false' && !(await page.isVisible('#wave-mode')), 'Boundary wave only toggles back to the total field');
   check((await page.textContent('#wave-legend')).includes('Pinned: circle r ='), 'Pin curve keeps the curve, labelled with the radius');
   await page.screenshot({ path: join(outDir, 'diffraction.png'), fullPage: true });
   const page3 = await browser.newPage({ viewport: { width: 1280, height: 900 } });
